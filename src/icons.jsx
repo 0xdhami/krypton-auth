@@ -8,6 +8,8 @@ function icon(glyph) {
 }
 
 export const Activity = icon('wave-square')
+export const OverviewTiles = icon('th-large')
+export const AnalyticsBars = icon('chart-simple')
 export const AppWindow = icon('layer-group')
 export const ArrowDownToLine = icon('download')
 export const Check = icon('check')
@@ -23,7 +25,7 @@ export const Ellipsis = icon('ellipsis-h')
 export const FileList = icon('rectangle-list')
 export const History = icon('history')
 export const KeyRound = icon('key')
-export const LayoutDashboard = icon('chart-column')
+export const LayoutDashboard = icon('window-maximize')
 export const Laptop = icon('display')
 export const Package = icon('box-open')
 export const Palette = icon('circle-half-stroke')

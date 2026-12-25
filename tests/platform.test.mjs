@@ -82,6 +82,12 @@ test('owner, scoped viewer and manager access are enforced on the server', async
   await manage('member-save', { email: 'manager@example.test', apps: [appId], role: 'manager' })
   await manage('generate', { appId, days: 1, count: 1, limit: 1 }, 200, 'manager@example.test')
   await manage('generate', { appId: other, days: 1, count: 1, limit: 1 }, 403, 'manager@example.test')
+  await manage('member-save', { email: 'limited@example.test', apps: [appId], role: 'manager', grants: ['issue'], daily: 1 })
+  const limited=await manage('generate', { appId, days: 1, count: 1, limit: 1 }, 200, 'limited@example.test')
+  assert.equal(limited.result.keys.length, 1)
+  assert.ok(!JSON.stringify(limited.data).includes(limited.result.keys[0]))
+  await manage('generate', { appId, days: 1, count: 1, limit: 1 }, 409, 'limited@example.test')
+  await manage('rule-save', { appId, kind: 'Device', value: 'example' }, 403, 'limited@example.test')
   const secret = (await manage('credential-create', { appId, name: 'API client' })).result.secret
   const output = await call('/api/developer/applications', { email: null, token: secret })
   assert.deepEqual(output.items.map(app => app.id), [appId])
@@ -203,6 +209,9 @@ test('release bytes remain behind customer entitlement and preview drafts cannot
   await portal('customer', 'action', { action: 'redeem', key }, cookie)
   const response = await call(path, { cookie })
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), zip)
+  const { token } = await call('/api/v1/sign-in', { body: { appId, key, deviceId: 'member-device' }, email: null })
+  const direct = await call('/api/v1/download', { body: { releaseId: draft.id }, token, email: null })
+  assert.deepEqual(new Uint8Array(await direct.arrayBuffer()), zip)
 })
 
 test('assistant changes require a live and explicit owner decision', async () => {

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity, AppStack, AppWindow, ArrowDownToLine, Check, ChevronLeft,
+  AnalyticsBars, AppStack, AppWindow, ArrowDownToLine, Check, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
   DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseCertificate, LicenseTicket, Package, Palette,
-  PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
+  OverviewTiles, PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
@@ -12,7 +12,7 @@ import { PlatformPage, Portal, SdkExamples } from './platform'
 import './style.css'
 
 const navigation = [
-  ['Overview', [['overview', 'Overview', Activity], ['dashboard', 'Dashboard', LayoutDashboard], ['analytics', 'Analytics', Activity], ['activity', 'Activity log', FileList]]],
+  ['Overview', [['overview', 'Overview', OverviewTiles], ['dashboard', 'Dashboard', LayoutDashboard], ['analytics', 'Analytics', AnalyticsBars], ['activity', 'Activity log', FileList]]],
   ['Selling', [['licenses', 'License keys', KeyRound], ['customers', 'Customers', FileList], ['resellers', 'Resellers', LicenseTicket], ['stores', 'Stores', AppStack], ['support', 'Support inbox', FileList]]],
   ['Your app', [['applications', 'Applications', AppWindow], ['settings', 'App settings', PanelLeft], ['devices', 'Devices', Laptop], ['sessions', 'Sessions', History], ['resets', 'Device resets', RotateCcw], ['rules', 'Access rules', ShieldCheck], ['releases', 'Releases', Upload], ['content', 'Texts & add-ons', FileList]]],
   ['Developer tools', [['api', 'Program API', CodeXml], ['sdk', 'SDK examples', CodeXml], ['developer', 'Developer credentials', KeyRound], ['webhooks', 'Webhooks', Upload], ['mcp', 'Assistant reviews', ShieldCheck], ['team', 'Team access', Package]]],
@@ -362,6 +362,14 @@ function LicenseDetail({ license, data, copy, submit, busy, allowTest, readOnly 
       <Button disabled={busy || !license.devices.length} onClick={() => submit('reset')} icon={RotateCcw}>Reset devices</Button>
       {allowTest && <Button disabled={busy} onClick={() => submit('test', { appId: license.appId, key: license.key, deviceId: 'Sandbox workstation' })}>Test activation</Button>}
     </div>
+    <form className="inline-form" onSubmit={event => {
+      event.preventDefault()
+      submit('edit-license', Object.fromEntries(new FormData(event.currentTarget)))
+    }}>
+      <input className="control" name="note" aria-label="License note" defaultValue={license.note} maxLength={240} placeholder="License note" />
+      <input className="control" type="number" name="limit" aria-label="Device limit" min={Math.max(1, license.devices.length)} max="100" defaultValue={license.limit} required />
+      <Button type="submit" disabled={busy}>Save</Button>
+    </form>
     {license.duration && <form className="inline-form" onSubmit={event => { event.preventDefault(); submit('extend', { days: new FormData(event.currentTarget).get('days') }) }}>
       <input className="control" aria-label="Days to add or remove" type="number" name="days" min="-3650" max="3650" defaultValue="30" required /><Button type="submit" disabled={busy}>Adjust days</Button>
     </form>}
@@ -415,7 +423,7 @@ function Integration({ applications, copy }) {
   </div><Card className="panel platform-form">
     <h3>Session API</h3>
     <p className="muted">Authenticate with a license key and device ID. Send the returned session token as a bearer credential for heartbeat, content, and sign-out.</p>
-    <pre className="code-block">{'POST /api/v1/sign-in    { appId, key, deviceId, version }\nPOST /api/v1/heartbeat  Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/content    Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/end        Authorization: Bearer SESSION_TOKEN'}</pre>
+    <pre className="code-block">{'POST /api/v1/sign-in    { appId, key, deviceId, version }\nPOST /api/v1/heartbeat  Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/content    Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/download   { releaseId } and the session token\nPOST /api/v1/end        Authorization: Bearer SESSION_TOKEN'}</pre>
     <p className="muted">If the application has a secret, include it as the bearer credential on sign-in. Keep application secrets on a trusted server.</p>
   </Card></div>
 }
@@ -435,6 +443,7 @@ function App() {
   const [loadError, setLoadError] = useState('')
   const [loginRequired, setLoginRequired] = useState(false)
   const [role, setRole] = useState('')
+  const [grants, setGrants] = useState(null)
   const [selected, setSelected] = useState([])
   const [toast, setToast] = useState('')
   const [query, setQuery] = useState('')
@@ -498,6 +507,7 @@ function App() {
         setData(result.data)
         setAccount(result.account)
         setRole(result.role)
+        setGrants(result.grants)
         setLoaded(true)
       })
       .catch(error => {
@@ -610,6 +620,8 @@ function App() {
   const close = () => { if (!busy) setModal(null) }
   const workspaceName = workspace === 'sample' ? 'Sandbox' : 'Live workspace'
   const writer = role !== 'viewer'
+  const canIssue = writer && (!grants || grants.includes('issue'))
+  const canExport = writer && (!grants || grants.includes('export'))
 
   return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
     <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
@@ -644,9 +656,9 @@ function App() {
       <div className="page-heading"><div><h1>{pages[page]}</h1><p>{stateDescriptions[page]}</p></div>
         <div className="page-actions" aria-busy={!loaded}>
           {page === 'dashboard' && <Button disabled={!loaded} onClick={() => go('activity')} icon={History}>View activity</Button>}
-          {page === 'overview' && writer && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
-          {page === 'licenses' && writer && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
-          {page === 'licenses' && writer && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
+          {page === 'overview' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
+          {page === 'licenses' && canIssue && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
+          {page === 'licenses' && canIssue && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
           {page === 'applications' && role === 'owner' && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => open({ kind: 'app' })}>New application</Button>}
         </div>
       </div>
@@ -663,9 +675,9 @@ function App() {
           <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>
           <select aria-label="Application filter" className="control compact" value={appFilter} onChange={event => setAppFilter(event.target.value)}><option value="">All applications</option>{data.applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select>
           <select aria-label="Status filter" className="control compact" value={status} onChange={event => setStatus(event.target.value)}>{['All statuses', ...statuses].map(option => <option key={option}>{option}</option>)}</select>
-          {writer && <><Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>CSV</Button><Button disabled={!visible.length} onClick={() => download('licenses.txt', visible.map(item => item.key).join('\n'))}>TXT</Button></>}
+          {canExport && <><Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>CSV</Button><Button disabled={!visible.length} onClick={() => download('licenses.txt', visible.map(item => item.key).join('\n'))}>TXT</Button></>}
         </div>
-        {writer && selected.length > 0 && <div className="filters"><span>{selected.length} selected</span><Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button><Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
+        {writer && selected.length > 0 && <div className="filters"><span>{selected.length} selected</span>{canExport && <Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button>}<Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
         <LicenseTable records={shownLicenses} data={data} open={openLicense} selected={selected} toggle={writer ? id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : current.length < 50 ? [...current, id] : current) : undefined} />
         <div className="pagination"><span>{visible.length ? activeIndex * 10 + 1 : 0}–{Math.min((activeIndex + 1) * 10, visible.length)} of {visible.length}</span><div><IconButton label="Previous page" icon={ChevronLeft} disabled={activeIndex === 0} onClick={() => setPageIndex(activeIndex - 1)} /><IconButton label="Next page" icon={ChevronRight} disabled={(activeIndex + 1) * 10 >= visible.length} onClick={() => setPageIndex(activeIndex + 1)} /></div></div>
       </Card>}
@@ -708,8 +720,8 @@ function App() {
     {modal?.kind === 'about' && <Dialog title="About License Console" close={close}>
       <div className="about"><p>A licensing dashboard adapted from New API. Frontend design and development by New API contributors.</p>
         <p>New API © QuantumNous and contributors. This modified version is available under the GNU Affero General Public License v3.0 and is provided without warranty. You may redistribute it under the license terms.</p>
-        <p>Inter is available under the SIL Open Font License. The interface uses Font Awesome Free solid icons from the ff0l library under CC BY 4.0.</p>
-        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/font-awesome-license.txt">Icon license</a><a href="/inter-license.txt">Font license</a></div>
+        <p>Geist Sans is available under the SIL Open Font License. The interface uses Font Awesome Free solid icons from the ff0l library under CC BY 4.0.</p>
+        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/font-awesome-license.txt">Icon license</a><a href="/geist-license.txt">Font license</a></div>
       </div>
     </Dialog>}
     {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p></Dialog>}

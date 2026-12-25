@@ -2,74 +2,24 @@
 @import "./upstream/theme.css";
 
 @font-face {
-  font-family: Inter;
-  src: url("/inter-book.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Geist Sans";
+  src: url("/geist-sans-latin.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+20-7E, U+A0-AC, U+AE-FF;
+  unicode-range: U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2028-2029, U+2030, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212;
 }
 @font-face {
-  font-family: Inter;
-  src: url("/inter-semibold.woff2") format("woff2");
-  font-weight: 600;
+  font-family: "Geist Sans";
+  src: url("/geist-sans-extended.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+20-7E, U+A0-AC, U+AE-FF;
-}
-@font-face {
-  font-family: "Inter Extended";
-  src: url("/inter-regular-latin.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0-24F, U+2BC, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Inter Extended";
-  src: url("/inter-regular-extended.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+250-2BB, U+2BD-2C5, U+2C7-2D9, U+2DB, U+2DD-1FFF, U+2070-20AB, U+20AD-2121, U+2123-2211, U+2213-2214, U+2216-FEFE, U+FF00-FFFC, U+FFFE-10FFFF;
-}
-@font-face {
-  font-family: "Inter Extended";
-  src: url("/inter-semibold-latin.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0-24F, U+2BC, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Inter Extended";
-  src: url("/inter-semibold-extended.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+250-2BB, U+2BD-2C5, U+2C7-2D9, U+2DB, U+2DD-1FFF, U+2070-20AB, U+20AD-2121, U+2123-2211, U+2213-2214, U+2216-FEFE, U+FF00-FFFC, U+FFFE-10FFFF;
-}
-@font-face {
-  font-family: "Inter Fallback";
-  src: local("Arial");
-  font-weight: 400;
-  size-adjust: 107.4%;
-  ascent-override: 90.2%;
-  descent-override: 22.46%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "Inter Fallback";
-  src: local("Arial Bold");
-  font-weight: 600;
-  size-adjust: 107.4%;
-  ascent-override: 90.2%;
-  descent-override: 22.46%;
-  line-gap-override: 0%;
+  unicode-range: U+100-113, U+116-12B, U+12E-130, U+132-137, U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-17E, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1CE, U+1E4-1E9, U+218-21B, U+237, U+259, U+2B9, U+2C7-2C8, U+2D8-2D9, U+2DB, U+2DD, U+300-304, U+306-30C, U+312, U+31B, U+323, U+326-328, U+335-338, U+39B, U+3A9, U+3BB-3BC, U+3C0, U+3C9, U+400-45F, U+462-463, U+46A-46B, U+472-475, U+490-493, U+496-497, U+49A-49B, U+4A2-4A3, U+4AE-4B3, U+4B6-4B7, U+4BA-4BB, U+4C0, U+4CF, U+4D8-4D9, U+4E2-4E3, U+4E8-4E9, U+4EE-4EF, U+E3F, U+1E20-1E21, U+1E80-1E85, U+1E9E, U+1EA0-1EF9, U+2070, U+2074-2079, U+2080-2089, U+20AA, U+20B1, U+20B4, U+20B9, U+20BD, U+2116-2117, U+2153-2155, U+215B-215E, U+2190-2199, U+219D, U+21A9-21AA, U+21B0-21B1, U+21B3-21B5, U+21E4-21E5, U+21E7, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2236, U+2248, U+2260, U+2264-2265, U+2460-2468, U+24EA, U+24FF, U+25B2-25B3, U+25B6-25B7, U+25BC-25BD, U+25C0-25C1, U+25CA-25CC, U+25CF, U+2639-263A, U+2776-277E, U+3003, U+301C, U+A78B-A78C, U+F8FF, U+FB01-FB02;
 }
 
 :root {
-  --font-ui-sans: Inter, "Inter Extended", "Inter Fallback", system-ui, sans-serif;
+  --font-ui-sans: "Geist Sans", system-ui, sans-serif;
   --background: #f6f7f8;
   --foreground: #181d23;
   --card: #fff;
@@ -399,6 +349,8 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
 .portal-notice { color: var(--positive); margin-bottom: .75rem; }
 .portal-main > .panel { max-width: 36rem; }
 .nav-group:last-child { margin-bottom: .5rem; }
+.inline-form { flex-wrap: wrap; }
+.inline-form input[name="note"] { flex: 1; min-width: 8rem; }
 
 @media (min-width: 48rem) {
   .compact-sidebar { --sidebar-width: 4rem; }

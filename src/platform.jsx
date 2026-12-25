@@ -12,6 +12,13 @@ const nameField = field('username', 'Username', 'text', { required: true })
 const emailField = field('email', 'Email', 'email', { required: true })
 const passwordField = field('password', 'Initial or new password', 'password', { minLength: 12, maxLength: 128 })
 const appChoices = data => data.applications.map(app => [app.id, app.name])
+const permissionChoices = [
+  ['issue', 'Issue and import licenses'], ['adjust', 'Adjust license time'], ['reset', 'Reset devices'],
+  ['ban', 'Pause and ban licenses'], ['edit', 'Edit license details'], ['delete', 'Delete licenses'],
+  ['export', 'View and export full keys'], ['sessions', 'End sessions'], ['customers', 'Manage customers'],
+  ['apps', 'Edit app settings'], ['releases', 'Manage releases'], ['content', 'Manage texts and add-ons'],
+  ['rules', 'Manage rules'], ['support', 'Reply to support'],
+]
 
 function Action({ children, primary, ...props }) {
   return <button type="button" className={'btn ' + (primary ? 'btn-primary' : 'btn-outline')} {...props}>{children}</button>
@@ -23,10 +30,10 @@ function Field({ spec, row, apps }) {
   const props = { ...attributes, name, className: 'control' }
   return <label className={'field' + (type === 'checkbox' ? ' check-field' : '')}>
     {type !== 'checkbox' && <span>{label}</span>}
-    {type === 'application' || type === 'select' || type === 'applications'
-      ? <select {...props} multiple={type === 'applications'} defaultValue={type === 'applications' ? (Array.isArray(value) ? value : []) : value}>
+    {['application', 'select', 'applications', 'multi'].includes(type)
+      ? <select {...props} multiple={type === 'applications' || type === 'multi'} defaultValue={type === 'applications' || type === 'multi' ? (Array.isArray(value) ? value : []) : value}>
         {type === 'application' && <option value="">Choose an application</option>}
-        {(type === 'select' ? choices : apps).map(([key, display]) => <option key={key} value={key}>{display}</option>)}
+        {(type === 'select' || type === 'multi' ? choices : apps).map(([key, display]) => <option key={key} value={key}>{display}</option>)}
       </select>
       : type === 'textarea' ? <textarea {...props} rows={3} defaultValue={value} />
       : type === 'checkbox'
@@ -38,7 +45,7 @@ function Field({ spec, row, apps }) {
 function formValues(form, fields) {
   const data = new FormData(form)
   return Object.fromEntries(fields.map(({ name, type }) => [
-    name, type === 'checkbox' ? data.has(name) : type === 'applications' ? data.getAll(name) : data.get(name),
+    name, type === 'checkbox' ? data.has(name) : ['applications', 'multi'].includes(type) ? data.getAll(name) : data.get(name),
   ]))
 }
 
@@ -182,8 +189,8 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
       { label: 'New rule', action: 'rule-save', fields: [applicationField, field('kind', 'Match type', 'select', { choices: options(['Device', 'IP', 'Country']) }), field('value', 'Exact value', 'text', { required: true }), field('decision', 'Decision', 'select', { choices: options(['Block', 'Allow']) }), field('reason', 'Reason'), field('terminate', 'End matching active sessions', 'checkbox')] })
   } else if (page === 'team' && owner) {
     body = section('Team access', 'Members sign in with the authorized ChatGPT email address. Managers can change records for assigned applications.', p.members,
-      [['Email', 'email'], ['Role', 'role'], ['Applications', row => row.apps.map(id => appName({ appId: id })).join(', ')], ['Access', enabled], ['Manage', row => row.enabled && menu('Revoke', () => save('member-remove', { id: row.id }))]],
-      { label: 'Grant access', action: 'member-save', fields: [emailField, field('role', 'Role', 'select', { choices: options(['viewer', 'manager']) }), field('apps', 'Applications', 'applications', { required: true })] })
+      [['Email', 'email'], ['Role', 'role'], ['Applications', row => row.apps.map(id => appName({ appId: id })).join(', ')], ['Daily limit', row => row.daily || 'Unlimited'], ['Access', enabled], ['Manage', row => <div className="actions">{menu('Edit', () => setEditing(row))}{row.enabled && menu('Revoke', () => save('member-remove', { id: row.id }))}</div>]],
+      { label: 'Grant access', action: 'member-save', fields: [emailField, field('role', 'Role', 'select', { choices: options(['viewer', 'manager']) }), field('apps', 'Applications', 'applications', { required: true }), field('grants', 'Manager permissions', 'multi', { choices: permissionChoices, initial: permissionChoices.map(([key]) => key) }), field('daily', 'Daily key quota (0 for unlimited)', 'number', { initial: 0, min: 0 })] })
   } else if (page === 'resellers' && owner) {
     body = <div className="page-content">
       <div className="actions">{['Accounts', 'Prices', 'Ledger'].map(name => <Action key={name} primary={(panel || 'Accounts') === name} onClick={() => { setPanel(name); setEditing(undefined) }}>{name}</Action>)}</div>

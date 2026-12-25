@@ -12,13 +12,12 @@ Frontend design and development by New API contributors.
 See LICENSE and NOTICE for terms and attribution. This program is available
 under AGPLv3 and comes without warranty.
 
-The UI uses the supplied Inter 4.001 Book and Semibold faces, converted to
-WOFF2. Additional glyphs fall back to the same Inter release with broader
-language coverage. Font Awesome 7.3.0 icons were selected from the
+The UI uses Geist Sans, subset and converted to WOFF2 for local serving.
+Font Awesome 7.3.0 icons were selected from the
 [ff0l icon library](https://github.com/ff0l/ff0l-icon-library) at
 `9940204d6d5b818a3d875e6d885196317d9f43cd`. The selected outlines match the
 Free solid release and are served as SVG symbols under [CC BY 4.0](public/font-awesome-license.txt).
-The text faces retain the [SIL Open Font License](public/inter-license.txt).
+The text face retains the [SIL Open Font License](public/geist-license.txt).
 
 ## Build
 
@@ -89,8 +88,8 @@ The ZIP check enforces length and signature. It is not a malware scanner.
 Live provider-specific store adapters, bot commands, external identity
 providers, account 2FA and browser-session administration are not connected.
 Additional SDK languages, protected app files beyond release ZIPs, file
-watermarks, support attachments, custom response templates, app deletion,
-and finer per-action team permissions are still open. Staged releases,
+watermarks, support attachments, custom response templates, and app deletion
+are still open. Staged releases,
 sample metrics and the sharing review are based on this console's retained
 records. The app uses device identifiers supplied by clients and does not
 claim hardware attestation or independent security certification.

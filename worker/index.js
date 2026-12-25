@@ -230,6 +230,10 @@ async function readPayload(request) {
 }
 
 const standardActions = new Set(['create-app', 'edit-app', 'generate', 'import', 'edit-license', 'pause', 'resume', 'ban', 'unban', 'reset', 'detach', 'extend', 'delete'])
+const licenseGrants = {
+  'create-app': 'apps', 'edit-app': 'apps', generate: 'issue', import: 'issue', 'edit-license': 'edit',
+  pause: 'ban', resume: 'ban', ban: 'ban', unban: 'ban', reset: 'reset', detach: 'reset', extend: 'adjust', delete: 'delete',
+}
 
 function manageAuthorized(data, payload, access) {
   if (payload.action?.startsWith('webhook-')) return webhookAction(data, payload, access)
@@ -257,8 +261,15 @@ function manageAuthorized(data, payload, access) {
   if (payload.action === 'create-app') appId = null
   else if (payload.action === 'edit-app') appId = getRecord(data.applications, payload.id, 'Application').id
   else if (!['generate', 'import'].includes(payload.action)) appId = getRecord(data.licenses, payload.id, 'License').appId
-  authorize(access, appId, true)
-  return manage(data, payload, access.email)
+  authorize(access, appId, licenseGrants[payload.action])
+  const result = manage(data, payload, access.email)
+  if (['generate', 'import'].includes(payload.action) && access.role !== 'owner' && access.daily) {
+    const day = Math.floor(Date.now() / DAY)
+    const issued = (access.issueDay === day ? access.issuedToday : 0) + result.keys.length
+    if (issued > access.daily) throw new HttpError(409, 'Your daily license issuance quota has been reached.')
+    Object.assign(access, { issueDay: day, issuedToday: issued })
+  }
+  return result
 }
 
 const mcpTools = [
@@ -294,7 +305,7 @@ async function mcpRoute(request, env) {
     const { data } = await readWorkspace(env.DB, 'live')
     const access = accessFor(data, request, env)
     const app = findApp(data, args.appId)
-    authorize(access, app.id, name === 'request_license_action')
+    authorize(access, app.id, name === 'request_license_action' ? licenseGrants[args.action] || true : false)
     if (name === 'licensing_summary') {
       const keys = data.licenses.filter(item => item.appId === app.id)
       return output({ app: app.name, appId: app.id, licenses: keys.length, active: keys.filter(item => statusOf(item) === 'Active').length,
@@ -315,7 +326,7 @@ async function mcpRoute(request, env) {
     }
     const { result } = await updateWorkspace(env.DB, 'live', current => {
       const actor = accessFor(current, request, env)
-      authorize(actor, app.id, true)
+      authorize(actor, app.id, licenseGrants[command.action])
       const now = Date.now()
       const list = current.platform.reviews
       if (list.length >= 250) {
@@ -344,6 +355,19 @@ function requestToken(request) {
 
 function sameOrigin(request, url) {
   if (request.headers.get('origin') !== url.origin) throw new HttpError(403, 'Open the console or portal to make this change.')
+}
+
+async function downloadRelease(env, release) {
+  const object = env.BUCKET && release.storageKey && await env.BUCKET.get(release.storageKey)
+  if (!object) throw new HttpError(404, 'Release ZIP not found.')
+  await updateWorkspace(env.DB, 'live', current => {
+    const record = current.platform.releases.find(item => item.id === release.id)
+    if (record) record.downloads = (record.downloads || 0) + 1
+  })
+  return new Response(object.body, { headers: {
+    'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="release-' + release.version + '.zip"',
+    'Content-Length': String(object.size), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+  } })
 }
 
 async function portalRoute(request, env, url, kind, operation) {
@@ -392,16 +416,7 @@ async function portalRoute(request, env, url, kind, operation) {
       || !data.licenses.some(license => license.customerId === account.id && license.appId === account.appId && statusOf(license) === 'Active')) {
       throw new HttpError(403, 'This release is unavailable to your account.')
     }
-    const object = env.BUCKET && release.storageKey && await env.BUCKET.get(release.storageKey)
-    if (!object) throw new HttpError(404, 'Release ZIP not found.')
-    await updateWorkspace(env.DB, 'live', current => {
-      const record = current.platform.releases.find(item => item.id === id)
-      if (record) record.downloads = (record.downloads || 0) + 1
-    })
-    return new Response(object.body, { headers: {
-      'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="release-' + release.version + '.zip"',
-      'Content-Length': String(object.size), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-    } })
+    return downloadRelease(env, release)
   }
   if (operation === 'action' && method === 'POST') {
     const payload = await readPayload(request)
@@ -422,33 +437,36 @@ async function uploadRelease(request, url, env, id) {
   const { data } = await readWorkspace(env.DB, 'live')
   const access = accessFor(data, request, env)
   const release = getRecord(data.platform.releases, id, 'Release')
-  authorize(access, release.appId, true)
+  authorize(access, release.appId, 'releases')
   if (release.status !== 'Draft') throw new HttpError(409, 'Only drafts accept ZIP uploads.')
   const size = integer(request.headers.get('Content-Length') || url.searchParams.get('size'), 4, 95 * 1024 * 1024, 'ZIP size in bytes')
   if (!request.body || request.headers.get('Content-Type') !== 'application/zip') throw new HttpError(415, 'Send a ZIP file.')
   const expected = [0x50, 0x4b, 0x03, 0x04]
-  let checked = 0
-  let received = 0
-  const validate = new TransformStream({
-    transform(chunk, controller) {
-      received += chunk.byteLength
-      if (received > size) throw new HttpError(413, 'Upload exceeds its declared size.')
-      for (let i = 0; i < chunk.length && checked < expected.length; i++, checked++) {
-        if (chunk[i] !== expected[checked]) throw new HttpError(415, 'The uploaded data is not a ZIP archive.')
-      }
-      controller.enqueue(chunk)
-    },
-    flush() {
-      if (received !== size || checked !== expected.length) throw new HttpError(400, 'Upload size did not match.')
-    },
-  })
   const fixed = new FixedLengthStream(size)
+  const reader = request.body.getReader()
+  const writer = fixed.writable.getWriter()
+  async function writeZip() {
+    let checked = 0
+    let received = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      received += value.byteLength
+      if (received > size) throw new HttpError(413, 'Upload exceeds its declared size.')
+      for (let i = 0; i < value.length && checked < expected.length; i++, checked++) {
+        if (value[i] !== expected[checked]) throw new HttpError(415, 'The uploaded data is not a ZIP archive.')
+      }
+      await writer.write(value)
+    }
+    if (received !== size || checked !== expected.length) throw new HttpError(400, 'Upload size did not match.')
+    await writer.close()
+  }
   const key = 'releases/' + release.appId + '/' + release.id + '/' + crypto.randomUUID()
   try {
-    await Promise.all([request.body.pipeThrough(validate).pipeTo(fixed.writable), env.BUCKET.put(key, fixed.readable)])
+    await Promise.all([writeZip(), env.BUCKET.put(key, fixed.readable)])
     const { result: previous } = await updateWorkspace(env.DB, 'live', current => {
       const record = getRecord(current.platform.releases, id, 'Release')
-      authorize(accessFor(current, request, env), record.appId, true)
+      authorize(accessFor(current, request, env), record.appId, 'releases')
       if (record.status !== 'Draft') throw new HttpError(409, 'This release is no longer a draft.')
       const oldKey = record.storageKey
       Object.assign(record, { storageKey: key, fileSize: size })
@@ -457,6 +475,7 @@ async function uploadRelease(request, url, env, id) {
     })
     if (previous) await env.BUCKET.delete(previous).catch(() => {})
   } catch (error) {
+    await Promise.allSettled([reader.cancel(), writer.abort()])
     await env.BUCKET.delete(key).catch(() => {})
     if (error instanceof HttpError) throw error
     throw new HttpError(400, 'ZIP upload failed. Check the format and retry.')
@@ -467,7 +486,7 @@ async function uploadRelease(request, url, env, id) {
 async function clientRoute(request, env, operation) {
   if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
   await rateLimit(env.DB, request, 'client:' + operation, operation === 'sign-in' ? 30 : 120)
-  const payload = operation === 'sign-in' ? await readPayload(request) : {}
+  const payload = operation === 'sign-in' || operation === 'download' ? await readPayload(request) : {}
   const requestSecret = requestToken(request)
   const providedHash = requestSecret ? await digest(requestSecret) : ''
   if (operation === 'sign-in') {
@@ -501,6 +520,18 @@ async function clientRoute(request, env, operation) {
     return json(result, result.valid ? 200 : 403)
   }
   if (!providedHash) throw new HttpError(401, 'A program session token is required.')
+  if (operation === 'download') {
+    const { data } = await readWorkspace(env.DB, 'live')
+    const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
+    if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, 'Session ended. Sign in again.')
+    const app = findApp(data, session.appId)
+    applyPolicy(data, app, contextFor(request, session), session.version, { allowUpdate: true })
+    const release = getRecord(data.platform.releases, payload.releaseId, 'Release')
+    if (release.appId !== app.id || release.status !== 'Published' || !inRollout(release, session.deviceId)) {
+      throw new HttpError(403, 'This release is unavailable to your session.')
+    }
+    return downloadRelease(env, release)
+  }
   const { result } = await updateWorkspace(env.DB, 'live', data => {
     const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
     if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, 'Session ended. Sign in again.')
@@ -583,7 +614,7 @@ export default {
       if (portalMatch) return await portalRoute(request, env, url, portalMatch[1], portalMatch[2])
       const releaseMatch = pathname.match(/^\/api\/releases\/([a-z0-9-]+)\/upload$/)
       if (releaseMatch && method === 'PUT') return await uploadRelease(request, url, env, releaseMatch[1])
-      const clientMatch = pathname.match(/^\/api\/v1\/(sign-in|heartbeat|end|content)$/)
+      const clientMatch = pathname.match(/^\/api\/v1\/(sign-in|heartbeat|end|content|download)$/)
       if (clientMatch) return await clientRoute(request, env, clientMatch[1])
       const developerMatch = pathname.match(/^\/api\/developer\/(applications|licenses|customers|sessions|activity)$/)
       if (developerMatch) return await developerRoute(request, env, developerMatch[1])
@@ -610,7 +641,7 @@ export default {
       if (pathname === '/api/workspace' && method === 'GET') {
         const data = workspace === 'live' ? live : (await readWorkspace(env.DB, workspace)).data
         if (workspace === 'live' && data.platform.deliveries.length) ctx?.waitUntil(deliverDue(env, readWorkspace, updateWorkspace).catch(() => {}))
-        return json({ data: workspaceView(data, access), account: access.email, role: access.role })
+        return json({ data: workspaceView(data, access), account: access.email, role: access.role, grants: access.grants ?? null })
       }
       if (method === 'POST' && (pathname === '/api/manage' || pathname === '/api/test')) {
         sameOrigin(request, url)

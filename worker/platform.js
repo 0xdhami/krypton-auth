@@ -6,6 +6,7 @@ const PORTAL_TTL = 8 * 60 * 60 * 1000
 const LIMIT = 500
 const collections = ['members', 'customers', 'resellers', 'prices', 'ledger', 'sessions', 'resets', 'rules', 'releases', 'content', 'addons', 'addonKeys', 'entitlements', 'credentials', 'threads', 'portalSessions', 'refusals', 'stores', 'orders', 'webhooks', 'deliveries', 'reviews', 'registrations']
 const secrets = new Set(['secretHash', 'passwordHash', 'salt', 'tokenHash', 'storageKey', 'keyHash', 'issuedKeys', 'sealedTarget', 'sealedSecret'])
+export const grants = ['issue', 'adjust', 'reset', 'ban', 'edit', 'delete', 'export', 'sessions', 'customers', 'apps', 'releases', 'content', 'rules', 'support']
 export const emailOf = value => short(value, 254).normalize('NFKC').toLowerCase()
 const rows = data => data.platform
 
@@ -27,7 +28,8 @@ export function accessFor(data, request, env) {
 
 export function authorize(access, appId, write = false) {
   if (access.role === 'owner') return
-  if (!appId || !access.apps.includes(appId) || (write && access.role !== 'manager')) {
+  if (!appId || !access.apps.includes(appId) || (write && (access.role !== 'manager'
+    || (typeof write === 'string' && Array.isArray(access.grants) && !access.grants.includes(write))))) {
     throw new HttpError(403, 'Your role does not allow that action.')
   }
 }
@@ -47,7 +49,7 @@ export function workspaceView(data, access) {
   return {
     ...data,
     applications: data.applications.filter(app => owner || access.apps.includes(app.id)).map(safeRecord),
-    licenses: data.licenses.filter(visible).map(license => access.role === 'viewer'
+    licenses: data.licenses.filter(visible).map(license => access.role === 'viewer' || (!owner && Array.isArray(access.grants) && !access.grants.includes('export'))
       ? { ...license, key: mask(license.key), note: '' } : license),
     events: data.events.filter(visible),
     platform,
@@ -136,7 +138,9 @@ export function platformAction(data, payload, access, addEvent) {
       if (!Array.isArray(payload.apps) || !payload.apps.length) throw new HttpError(400, 'Choose at least one application.')
       const apps = [...new Set(payload.apps)].map(appId => getRecord(data.applications, appId, 'Application').id)
       const old = state.members.find(member => member.email === email)
-      const changes = { email, apps, role: cnst(payload.role, ['viewer', 'manager'], 'viewer'), enabled: true }
+      const capabilities = Array.isArray(payload.grants) ? [...new Set(payload.grants.filter(item => grants.includes(item)))] : grants
+      const daily = integer(payload.daily ?? 0, 0, 10_000, 'Daily generation limit')
+      const changes = { email, apps, grants: capabilities, daily, role: cnst(payload.role, ['viewer', 'manager'], 'viewer'), enabled: true }
       if (old) Object.assign(old, changes)
       else append(state.members, changes, 'team')
       audit('Team access granted', null, email)
@@ -152,7 +156,7 @@ export function platformAction(data, payload, access, addEvent) {
     case 'reseller-save': {
       const customer = action === 'customer-save'
       const appId = customer ? getRecord(data.applications, payload.appId, 'Application').id : null
-      if (customer) authorize(access, appId, true)
+      if (customer) authorize(access, appId, 'customers')
       const list = customer ? state.customers : state.resellers
       const email = validEmail(payload.email)
       const username = text(payload, 'username', 64)
@@ -194,21 +198,21 @@ export function platformAction(data, payload, access, addEvent) {
     }
     case 'session-end': {
       const session = getRecord(state.sessions, id, 'Session')
-      authorize(access, session.appId, true)
+      authorize(access, session.appId, 'sessions')
       session.endedAt = now
       audit('Session ended', session.appId, session.deviceId)
       return {}
     }
     case 'session-end-all': {
       const app = getRecord(data.applications, payload.appId, 'Application')
-      authorize(access, app.id, true)
+      authorize(access, app.id, 'sessions')
       for (const session of state.sessions) if (session.appId === app.id && !session.endedAt) session.endedAt = now
       audit('Application sessions ended', app.id, app.name)
       return {}
     }
     case 'reset-review': {
       const reset = getRecord(state.resets, id, 'Reset request')
-      authorize(access, reset.appId, true)
+      authorize(access, reset.appId, 'reset')
       if (reset.status !== 'Waiting' || !['Approved', 'Rejected'].includes(payload.status)) throw new HttpError(409, 'This reset request cannot be updated.')
       if (payload.status === 'Approved') {
         const license = getRecord(data.licenses, reset.licenseId, 'License')
@@ -221,7 +225,7 @@ export function platformAction(data, payload, access, addEvent) {
     }
     case 'rule-save': {
       const app = getRecord(data.applications, payload.appId, 'Application')
-      authorize(access, app.id, true)
+      authorize(access, app.id, 'rules')
       const kind = cnst(payload.kind, ['Device', 'IP', 'Country'], '')
       const value = text(payload, 'value', 128)
       if (!kind || (kind === 'Country' && !/^[a-z]{2}$/i.test(value))) throw new HttpError(400, 'Choose a rule type and a valid match value.')
@@ -237,14 +241,14 @@ export function platformAction(data, payload, access, addEvent) {
     }
     case 'rule-remove': {
       const rule = getRecord(state.rules, id, 'Rule')
-      authorize(access, rule.appId, true)
+      authorize(access, rule.appId, 'rules')
       state.rules = state.rules.filter(item => item.id !== id)
       audit('Access rule removed', rule.appId, rule.kind)
       return {}
     }
     case 'app-settings': {
       const app = getRecord(data.applications, id, 'Application')
-      authorize(access, app.id, true)
+      authorize(access, app.id, 'apps')
       const version = short(payload.version, 32)
       const minimum = short(payload.minimum, 32)
       const keyPattern = short(payload.keyPattern, 96)
@@ -283,7 +287,7 @@ export function platformAction(data, payload, access, addEvent) {
     case 'content-save':
     case 'addon-save': {
       const app = getRecord(data.applications, payload.appId, 'Application')
-      authorize(access, app.id, true)
+      authorize(access, app.id, action === 'release-save' ? 'releases' : 'content')
       if (action === 'release-save') {
         const version = text(payload, 'version', 32)
         if (!/^\d{1,5}(\.\d{1,5}){0,3}$/.test(version)) throw new HttpError(400, 'Use a numeric version such as 1.2.3.')
@@ -310,7 +314,7 @@ export function platformAction(data, payload, access, addEvent) {
     }
     case 'release-status': {
       const release = getRecord(state.releases, id, 'Release')
-      authorize(access, release.appId, true)
+      authorize(access, release.appId, 'releases')
       if (!['Published', 'Archived'].includes(payload.status)) throw new HttpError(400, 'Choose a release status.')
       if (payload.status === 'Published' && !release.storageKey) throw new HttpError(400, 'Upload a ZIP before publishing.')
       release.status = payload.status
@@ -326,7 +330,7 @@ export function platformAction(data, payload, access, addEvent) {
     }
     case 'addon-key': {
       const addon = getRecord(state.addons, id, 'Add-on')
-      authorize(access, addon.appId, true)
+      authorize(access, addon.appId, 'content')
       append(state.addonKeys, { appId: addon.appId, addonId: addon.id, keyHash: payload.keyHash, redeemedAt: null }, 'add-on key')
       audit('Add-on key issued', addon.appId, addon.name)
       return { secret: payload.secret }
@@ -358,7 +362,7 @@ export function platformAction(data, payload, access, addEvent) {
     }
     case 'support-reply': {
       const thread = getRecord(state.threads, id, 'Conversation')
-      authorize(access, thread.appId, true)
+      authorize(access, thread.appId, 'support')
       if (thread.messages.length >= 200) throw new HttpError(409, 'This conversation is full.')
       thread.messages.push({ text: text(payload, 'message', 2000), actor: 'Support', time: now })
       audit('Support reply added', thread.appId, thread.subject)
@@ -397,12 +401,12 @@ export function contextFor(request, payload) {
   }
 }
 
-export function applyPolicy(data, app, context, version) {
+export function applyPolicy(data, app, context, version, { allowUpdate = false } = {}) {
   if (app.disabled) throw new HttpError(403, app.message || 'This application is disabled.')
   const enforced = rows(data).releases.filter(release => release.appId === app.id && release.required
     && release.status === 'Published' && release.channel === 'Stable' && inRollout(release, context.deviceId))
   const minimum = enforced.reduce((current, release) => !current || compareVersion(release.version, current) > 0 ? release.version : current, app.minimum)
-  if (minimum && (!/^\d{1,5}(\.\d{1,5}){0,3}$/.test(version || '') || compareVersion(version, minimum) < 0)) {
+  if (!allowUpdate && minimum && (!/^\d{1,5}(\.\d{1,5}){0,3}$/.test(version || '') || compareVersion(version, minimum) < 0)) {
     throw new HttpError(403, 'Update required. Minimum version is ' + minimum + '.')
   }
   const matched = rows(data).rules.filter(rule => rule.enabled && rule.appId === app.id && ruleMatches(rule, context))
