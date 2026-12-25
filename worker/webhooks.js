@@ -1,26 +1,8 @@
-import { HttpError, hex, randomToken, short } from './http.js'
+import { HttpError, randomToken, short } from './http.js'
 import { authorize, getRecord } from './platform.js'
+import { hmac, seal, unseal } from './vault.js'
 
-const encoder = new TextEncoder()
-const decoder = new TextDecoder()
-const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16))
 const attempts = [0, 60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000]
-
-async function vaultKey(env) {
-  if (!/^[a-f0-9]{64}$/i.test(env.CONSOLE_VAULT_KEY || '')) throw new HttpError(503, 'Integration vault is unavailable.')
-  return crypto.subtle.importKey('raw', bytes(env.CONSOLE_VAULT_KEY), 'AES-GCM', false, ['encrypt', 'decrypt'])
-}
-
-async function seal(env, value) {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vaultKey(env), encoder.encode(value))
-  return hex(iv) + ':' + hex(ciphertext)
-}
-
-async function unseal(env, sealed) {
-  const [iv, payload] = sealed.split(':')
-  return decoder.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(iv) }, await vaultKey(env), bytes(payload)))
-}
 
 function targetFor(input, env) {
   let url
@@ -109,9 +91,12 @@ function due(data, now) {
     data.platform.webhooks.some(hook => hook.id === job.webhookId && hook.enabled))
 }
 
+export const hasDueWebhooks = data => !!due(data, Date.now())
+
 export async function deliverDue(env, readWorkspace, updateWorkspace, transport = fetch) {
+  let processed = 0
   for (let n = 0; n < 3; n++) {
-    if (!due((await readWorkspace(env.DB, 'live')).data, Date.now())) return
+    if (!due((await readWorkspace(env.DB, 'live')).data, Date.now())) return processed
     const { result: claim } = await updateWorkspace(env.DB, 'live', data => {
       const now = Date.now()
       const job = due(data, now)
@@ -121,7 +106,7 @@ export async function deliverDue(env, readWorkspace, updateWorkspace, transport 
       job.claimId = crypto.randomUUID()
       return { job, hook: data.platform.webhooks.find(hook => hook.id === job.webhookId) }
     })
-    if (!claim) return
+    if (!claim) return processed
     const { job, hook } = claim
     let status
     let delivered = false
@@ -133,8 +118,7 @@ export async function deliverDue(env, readWorkspace, updateWorkspace, transport 
         content: 'License Console · ' + job.event.type + '\nEvent: ' + job.event.eventId,
         allowed_mentions: { parse: [] },
       } : job.event)
-      const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-      const signature = hex(await crypto.subtle.sign('HMAC', key, encoder.encode(timestamp + '.' + body)))
+      const signature = await hmac(secret, timestamp + '.' + body)
       const response = await transport(url, {
         method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(7000),
         headers: {
@@ -161,5 +145,7 @@ export async function deliverDue(env, readWorkspace, updateWorkspace, transport 
         if (destination.failures >= attempts.length) destination.enabled = false
       }
     })
+    processed++
   }
+  return processed
 }

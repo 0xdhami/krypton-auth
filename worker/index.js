@@ -1,12 +1,16 @@
 import { emptyWorkspace, sampleWorkspace, statusOf, DAY } from '../src/model.js'
 import assets from 'virtual:assets'
-import { HttpError, digest, equal, integer, json, mask, randomToken, rateLimit, short } from './http.js'
+import { HttpError, digest, equal, integer, json, mask, parseObject, randomToken, rateLimit, readBody, short } from './http.js'
 import {
-  acceptOrder, accessFor, applyPolicy, authorize, contextFor, createSession, getRecord, platformAction,
+  acceptOrder, accessFor, appMessage, applyPolicy, authorize, clientContent, contextFor, createSession, getRecord, platformAction,
   portalAccount, portalAction, portalCredentials, portalView, prepareAction, prepareWorkspace,
   inRollout, recordRefusal, registerCustomer, sessionState, startPortalSession, workspaceView,
 } from './platform.js'
-import { deliverDue, enqueueEvent, prepareWebhook, webhookAction } from './webhooks.js'
+import { deliverDue, enqueueEvent, hasDueWebhooks, prepareWebhook, webhookAction } from './webhooks.js'
+import { consumeSecondFactor, portalSessionSummary, prepareSecurity, securityAction, verifySecondFactor } from './account.js'
+import { applyBotUpdate, botAction, botResponse, prepareBot, readBotUpdate, synchronizeBot } from './bots.js'
+import { prepareStore, providerOrder, reconcileRefund } from './providers.js'
+import { attachmentResponse, boundedUpload, fileName, imageFormat, markedArchive } from './files.js'
 
 const MAX_LICENCES = 10_000
 const MAX_EVENTS = 500
@@ -185,13 +189,15 @@ function checkLicense(data, payload, activate) {
   const deviceId = short(payload.deviceId, 129)
   if (!deviceId || deviceId.length > 128) throw new HttpError(400, 'Provide a device ID of 1–128 characters.')
   const license = data.licenses.find(item => item.key === key && item.appId === appId)
-  if (!license) throw new HttpError(403, 'License could not be verified.')
+  const app = findApp(data, appId)
+  const context = { deviceId, version: short(payload.version, 32) }
+  if (!license) throw new HttpError(403, appMessage(app, 'missing', 'License could not be verified.', context))
   const now = Date.now()
   const status = statusOf(license, now)
-  if (['Banned', 'Expired', 'Paused'].includes(status)) throw new HttpError(403, 'License is ' + status.toLowerCase() + '.')
+  if (['Banned', 'Expired', 'Paused'].includes(status)) throw new HttpError(403, appMessage(app, status.toLowerCase(), 'License is ' + status.toLowerCase() + '.', context))
   const device = license.devices.find(item => item.id === deviceId)
-  if (!device && !activate) throw new HttpError(403, 'Activate this device first.')
-  if (!device && license.devices.length >= license.limit) throw new HttpError(403, 'Device limit reached.')
+  if (!device && !activate) throw new HttpError(403, appMessage(app, 'activate', 'Activate this device first.', context))
+  if (!device && license.devices.length >= license.limit) throw new HttpError(403, appMessage(app, 'deviceLimit', 'Device limit reached.', context))
   if (!license.activatedAt) {
     license.activatedAt = now
     license.expiresAt = license.duration ? now + license.duration : null
@@ -206,27 +212,7 @@ function checkLicense(data, payload, activate) {
 }
 
 async function readPayload(request) {
-  const reader = request.body?.getReader()
-  if (!reader) throw new HttpError(400, 'Send a JSON object.')
-  const decoder = new TextDecoder()
-  let text = ''
-  let length = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    length += value.byteLength
-    if (length > 180_000) {
-      await reader.cancel()
-      throw new HttpError(413, 'Request is too large.')
-    }
-    text += decoder.decode(value, { stream: true })
-  }
-  text += decoder.decode()
-  try {
-    const value = JSON.parse(text)
-    if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  } catch {}
-  throw new HttpError(400, 'Send a JSON object.')
+  return parseObject(await readBody(request))
 }
 
 const standardActions = new Set(['create-app', 'edit-app', 'generate', 'import', 'edit-license', 'pause', 'resume', 'ban', 'unban', 'reset', 'detach', 'extend', 'delete'])
@@ -236,6 +222,7 @@ const licenseGrants = {
 }
 
 function manageAuthorized(data, payload, access) {
+  if (payload.action?.startsWith('bot-')) return botAction(data, payload, access)
   if (payload.action?.startsWith('webhook-')) return webhookAction(data, payload, access)
   if (payload.action === 'review-approve' || payload.action === 'review-reject') {
     if (access.role !== 'owner') throw new HttpError(403, 'Only the owner can decide assistant requests.')
@@ -272,7 +259,37 @@ function manageAuthorized(data, payload, access) {
   return result
 }
 
+async function botRoute(request, env, url, id, operation) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
+  await rateLimit(env.DB, request, 'bot:' + operation, 120)
+  const { data } = await readWorkspace(env.DB, 'live')
+  const bot = getRecord(data.platform.bots, id, 'Bot')
+  if (operation === 'updates') {
+    if (!bot.enabled) throw new HttpError(403, 'Connection is disabled.')
+    const event = await readBotUpdate(request, bot)
+    if (!event) return botResponse(bot, null, {})
+    const { result } = await updateWorkspace(env.DB, 'live', current => applyBotUpdate(current, bot, event, manageAuthorized))
+    return botResponse(bot, event, result)
+  }
+  sameOrigin(request, url)
+  const access = accessFor(data, request, env)
+  if (access.role !== 'owner') throw new HttpError(403, 'Only the owner can change bot connections.')
+  const result = await synchronizeBot(env, bot, url.origin, operation)
+  const { data: updated } = await updateWorkspace(env.DB, 'live', current => {
+    const record = getRecord(current.platform.bots, id, 'Bot')
+    if (record.botSecretHash !== bot.botSecretHash) throw new HttpError(409, 'The bot connection changed.')
+    Object.assign(record, result, { checkedAt: Date.now() })
+    if (operation === 'disconnect') record.enabled = false
+    addEvent(current, 'Bot connection ' + operation, bot.appId, bot.name, Date.now(), null, access.email)
+  })
+  return json({ data: workspaceView(updated, access), result })
+}
+
 const mcpTools = [
+  {
+    name: 'process_due_webhooks', description: 'Owner-only delivery worker for already-configured webhooks. Sends only queued events whose retry time has arrived.',
+    inputSchema: { type: 'object', properties: { dryRun: { type: 'boolean', description: 'Check for due work without sending any requests.' } }, additionalProperties: false },
+  },
   {
     name: 'licensing_summary', description: 'Read counts for an authorized application, without customer records or license keys.',
     annotations: { readOnlyHint: true },
@@ -304,6 +321,11 @@ async function mcpRoute(request, env) {
     const name = rpc.params?.name
     const { data } = await readWorkspace(env.DB, 'live')
     const access = accessFor(data, request, env)
+    if (name === 'process_due_webhooks') {
+      if (access.role !== 'owner') throw new HttpError(403, 'Only the owner can run the webhook worker.')
+      if (args.dryRun === true) return output({ due: hasDueWebhooks(data) })
+      return output({ processed: await deliverDue(env, readWorkspace, updateWorkspace) })
+    }
     const app = findApp(data, args.appId)
     authorize(access, app.id, name === 'request_license_action' ? licenseGrants[args.action] || true : false)
     if (name === 'licensing_summary') {
@@ -370,6 +392,92 @@ async function downloadRelease(env, release) {
   } })
 }
 
+async function protectedDownload(env, file, appId, ownerRef) {
+  if (file.appId !== appId || !file.enabled || !file.storageKey) throw new HttpError(403, 'This file is unavailable to your account.')
+  const object = await env.BUCKET?.get(file.storageKey)
+  if (!object) throw new HttpError(404, 'Protected file not found.')
+  const trace = file.marked ? crypto.randomUUID() : null
+  await updateWorkspace(env.DB, 'live', current => {
+    const entry = getRecord(current.platform.files, file.id, 'Protected file')
+    if (!entry.enabled || entry.storageKey !== file.storageKey) throw new HttpError(409, 'The file has changed. Refresh and retry.')
+    entry.downloads += 1
+    if (trace) {
+      current.platform.fileTraces.unshift({ id: trace, appId, fileId: file.id, ownerRef, createdAt: Date.now() })
+      current.platform.fileTraces = current.platform.fileTraces.slice(0, 1000)
+    }
+  })
+  if (!trace) return attachmentResponse(object.body, file.filename)
+  return attachmentResponse(markedArchive(file.filename, await object.arrayBuffer(), trace, appId),
+    file.filename + '.zip', 'application/zip', { 'X-License-Trace': trace })
+}
+
+async function uploadProtected(request, url, env, id) {
+  sameOrigin(request, url)
+  await rateLimit(env.DB, request, 'file-upload', 15)
+  if (!env.BUCKET) throw new HttpError(503, 'Protected file storage is unavailable.')
+  const { data } = await readWorkspace(env.DB, 'live')
+  const record = getRecord(data.platform.files, id, 'Protected file')
+  authorize(accessFor(data, request, env), record.appId, 'content')
+  const filename = fileName(url.searchParams.get('name'))
+  const bytes = await boundedUpload(request, url.searchParams.get('size'), 10 * 1024 * 1024)
+  const objectKey = 'protected/' + record.appId + '/' + id + '/' + crypto.randomUUID()
+  await env.BUCKET.put(objectKey, bytes)
+  try {
+    const { result: previous } = await updateWorkspace(env.DB, 'live', current => {
+      const file = getRecord(current.platform.files, id, 'Protected file')
+      const access = accessFor(current, request, env)
+      authorize(access, file.appId, 'content')
+      const old = file.storageKey
+      Object.assign(file, { storageKey: objectKey, filename, fileSize: bytes.length })
+      addEvent(current, 'Protected file uploaded', file.appId, file.name, Date.now(), null, access.email)
+      return old
+    })
+    if (previous) await env.BUCKET.delete(previous).catch(() => {})
+  } catch (error) {
+    await env.BUCKET.delete(objectKey).catch(() => {})
+    throw error
+  }
+  return json({ uploaded: true })
+}
+
+async function supportAttachment(request, url, env, threadId, attachmentId, cookieHash = null) {
+  if (!env.BUCKET) throw new HttpError(503, 'Attachment storage is unavailable.')
+  await rateLimit(env.DB, request, 'support-attachment', 50)
+  const resolve = data => {
+    const thread = getRecord(data.platform.threads, threadId, 'Conversation')
+    if (cookieHash) {
+      if (portalAccount(data, 'customer', cookieHash).id !== thread.accountId) throw new HttpError(403, 'This conversation is private.')
+    } else authorize(accessFor(data, request, env), thread.appId, request.method === 'PUT' ? 'support' : false)
+    return thread
+  }
+  const { data } = await readWorkspace(env.DB, 'live')
+  const thread = resolve(data)
+  const path = 'support/' + thread.appId + '/' + threadId + '/'
+  if (request.method === 'GET' && attachmentId) {
+    const attachment = thread.messages.find(message => message.attachment?.id === attachmentId)?.attachment
+    if (!attachment) throw new HttpError(404, 'Attachment not found.')
+    const object = await env.BUCKET.get(path + attachmentId)
+    if (!object) throw new HttpError(404, 'Attachment not found.')
+    return attachmentResponse(object.body, attachment.name, attachment.type)
+  }
+  if (request.method !== 'PUT' || attachmentId) throw new HttpError(405, 'Use PUT to upload a picture.')
+  sameOrigin(request, url)
+  const bytes = await boundedUpload(request, url.searchParams.get('size'), 5 * 1024 * 1024)
+  const attachment = { id: crypto.randomUUID(), name: fileName(url.searchParams.get('name')), type: imageFormat(bytes), size: bytes.length }
+  await env.BUCKET.put(path + attachment.id, bytes)
+  try {
+    await updateWorkspace(env.DB, 'live', current => {
+      const conversation = resolve(current)
+      if (conversation.messages.length >= 200) throw new HttpError(409, 'This conversation is full.')
+      conversation.messages.push({ actor: cookieHash ? 'Customer' : 'Support', attachment, time: Date.now() })
+    })
+  } catch (error) {
+    await env.BUCKET.delete(path + attachment.id).catch(() => {})
+    throw error
+  }
+  return json({ uploaded: true })
+}
+
 async function portalRoute(request, env, url, kind, operation) {
   const method = request.method
   if (method === 'POST') sameOrigin(request, url)
@@ -388,14 +496,33 @@ async function portalRoute(request, env, url, kind, operation) {
     const payload = await readPayload(request)
     const { data } = await readWorkspace(env.DB, 'live')
     const account = await portalCredentials(data, kind, payload)
+    const proof = await verifySecondFactor(env, account, payload.code)
     const token = randomToken()
     const tokenHash = await digest(token)
-    await updateWorkspace(env.DB, 'live', current => startPortalSession(current, kind, account, tokenHash))
+    await updateWorkspace(env.DB, 'live', current => {
+      const record = getRecord(kind === 'customer' ? current.platform.customers : current.platform.resellers, account.id)
+      consumeSecondFactor(record, proof)
+      startPortalSession(current, kind, account, tokenHash, {
+        label: short(request.headers.get('user-agent'), 100),
+        country: short(request.cf?.country, 2),
+      })
+    })
     return json({ signedIn: true }, 200, portalCookie(kind, token, 28800))
   }
   const token = request.headers.get('Cookie')?.split(/;\s*/).find(cookie => cookie.startsWith('lc_' + kind + '='))?.split('=')[1]
   if (!token || !/^[a-f0-9]{64}$/.test(token)) throw new HttpError(401, 'Sign in to the portal.')
   const tokenHash = await digest(token)
+  const supportMatch = operation.match(/^support\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/)
+  if (supportMatch && kind === 'customer') return supportAttachment(request, url, env, supportMatch[1], supportMatch[2], tokenHash)
+  if (operation.startsWith('file/') && kind === 'customer' && method === 'GET') {
+    const { data } = await readWorkspace(env.DB, 'live')
+    const account = portalAccount(data, kind, tokenHash)
+    const app = findApp(data, account.appId)
+    if (app.disabled || !data.licenses.some(key => key.customerId === account.id && key.appId === app.id && statusOf(key) === 'Active')) {
+      throw new HttpError(403, 'An active license is required.')
+    }
+    return protectedDownload(env, getRecord(data.platform.files, operation.slice(5), 'Protected file'), app.id, account.id)
+  }
   if (operation === 'logout' && method === 'POST') {
     await updateWorkspace(env.DB, 'live', data => {
       data.platform.portalSessions = data.platform.portalSessions.filter(session => session.tokenHash !== tokenHash)
@@ -404,7 +531,8 @@ async function portalRoute(request, env, url, kind, operation) {
   }
   if (operation === 'view' && method === 'GET') {
     const { data } = await readWorkspace(env.DB, 'live')
-    return json(portalView(data, kind, portalAccount(data, kind, tokenHash)))
+    const account = portalAccount(data, kind, tokenHash)
+    return json({ ...portalView(data, kind, account), browsers: portalSessionSummary(data, account, kind, tokenHash) })
   }
   if (operation.startsWith('download/') && kind === 'customer' && method === 'GET') {
     const id = operation.slice('download/'.length)
@@ -420,12 +548,21 @@ async function portalRoute(request, env, url, kind, operation) {
   }
   if (operation === 'action' && method === 'POST') {
     const payload = await readPayload(request)
+    const security = ['totp-start', 'totp-confirm', 'totp-disable', 'password-change', 'account-delete', 'browser-revoke', 'preferences'].includes(payload.action)
+    let proof
+    if (security) {
+      const { data } = await readWorkspace(env.DB, 'live')
+      proof = await prepareSecurity(payload.action, env, payload, portalAccount(data, kind, tokenHash))
+    }
     if (payload.action === 'redeem-addon') payload.keyHash = await digest(short(payload.key, 128))
     const { data, result } = await updateWorkspace(env.DB, 'live', current => {
       const account = portalAccount(current, kind, tokenHash)
+      if (security) return securityAction(current, kind, account, tokenHash, payload.action, payload, proof)
       return portalAction(current, kind, account, payload, manage, addEvent)
     })
-    return json({ view: portalView(data, kind, portalAccount(data, kind, tokenHash)), result })
+    if (payload.action === 'account-delete') return json({ view: null, result }, 200, portalCookie(kind, '', 0))
+    const account = portalAccount(data, kind, tokenHash)
+    return json({ view: { ...portalView(data, kind, account), browsers: portalSessionSummary(data, account, kind, tokenHash) }, result })
   }
   throw new HttpError(404, 'Portal endpoint not found.')
 }
@@ -486,7 +623,7 @@ async function uploadRelease(request, url, env, id) {
 async function clientRoute(request, env, operation) {
   if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
   await rateLimit(env.DB, request, 'client:' + operation, operation === 'sign-in' ? 30 : 120)
-  const payload = operation === 'sign-in' || operation === 'download' ? await readPayload(request) : {}
+  const payload = ['sign-in', 'download', 'file'].includes(operation) ? await readPayload(request) : {}
   const requestSecret = requestToken(request)
   const providedHash = requestSecret ? await digest(requestSecret) : ''
   if (operation === 'sign-in') {
@@ -494,6 +631,7 @@ async function clientRoute(request, env, operation) {
     const token = randomToken()
     const sessionHash = await digest(token)
     const account = payload.username ? await portalCredentials((await readWorkspace(env.DB, 'live')).data, 'customer', payload) : null
+    const proof = account ? await verifySecondFactor(env, account, payload.code) : null
     const { result } = await updateWorkspace(env.DB, 'live', data => {
       const app = findApp(data, payload.appId)
       if (app.secretHash && !equal(app.secretHash, providedHash)) throw new HttpError(401, 'Application credential was not accepted.')
@@ -502,6 +640,7 @@ async function clientRoute(request, env, operation) {
         if (account) {
           const current = getRecord(data.platform.customers, account.id, 'Customer')
           if (!current.enabled || !equal(current.passwordHash, account.passwordHash)) throw new HttpError(403, 'Customer access has changed.')
+          consumeSecondFactor(current, proof)
         }
         const entitled = account ? data.licenses.filter(item => item.appId === app.id && item.customerId === account.id && statusOf(item) === 'Active') : []
         const key = account ? (entitled.find(item => item.devices.some(device => device.id === context.deviceId)) ||
@@ -509,8 +648,8 @@ async function clientRoute(request, env, operation) {
         const validation = checkLicense(data, { ...payload, key }, true)
         const license = data.licenses.find(item => item.appId === app.id && item.key === key)
         createSession(data, license, context, sessionHash, short(payload.version, 32))
-        const content = data.platform.content.filter(item => item.appId === app.id && item.enabled && item.onSignIn)
-        return { ...validation, token, heartbeatAfter: 30, content }
+        const content = clientContent(data, app.id, license, true)
+        return { ...validation, token, heartbeatAfter: 30, content, message: appMessage(app, 'welcome', '', { ...context, version: short(payload.version, 32) }) }
       } catch (error) {
         if (!(error instanceof HttpError) || error.status !== 403) throw error
         recordRefusal(data, app.id, context, error.message)
@@ -520,12 +659,13 @@ async function clientRoute(request, env, operation) {
     return json(result, result.valid ? 200 : 403)
   }
   if (!providedHash) throw new HttpError(401, 'A program session token is required.')
-  if (operation === 'download') {
+  if (operation === 'download' || operation === 'file') {
     const { data } = await readWorkspace(env.DB, 'live')
     const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
-    if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, 'Session ended. Sign in again.')
+    if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, appMessage(data.applications.find(item => item.id === session?.appId), 'sessionEnded', 'Session ended. Sign in again.', session))
     const app = findApp(data, session.appId)
-    applyPolicy(data, app, contextFor(request, session), session.version, { allowUpdate: true })
+    applyPolicy(data, app, contextFor(request, session), session.version, { allowUpdate: operation === 'download' })
+    if (operation === 'file') return protectedDownload(env, getRecord(data.platform.files, payload.fileId, 'Protected file'), app.id, session.customerId || session.licenseId)
     const release = getRecord(data.platform.releases, payload.releaseId, 'Release')
     if (release.appId !== app.id || release.status !== 'Published' || !inRollout(release, session.deviceId)) {
       throw new HttpError(403, 'This release is unavailable to your session.')
@@ -534,7 +674,7 @@ async function clientRoute(request, env, operation) {
   }
   const { result } = await updateWorkspace(env.DB, 'live', data => {
     const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
-    if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, 'Session ended. Sign in again.')
+    if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, appMessage(data.applications.find(item => item.id === session?.appId), 'sessionEnded', 'Session ended. Sign in again.', session))
     const app = findApp(data, session.appId)
     applyPolicy(data, app, contextFor(request, session), session.version)
     if (operation === 'end') session.endedAt = Date.now()
@@ -545,9 +685,11 @@ async function clientRoute(request, env, operation) {
         && item.accountId === session.customerId && (!item.expiresAt || item.expiresAt > Date.now()))
         .map(item => data.platform.addons.find(addon => addon.id === item.addonId && addon.enabled)?.name).filter(Boolean) : []
       return {
-        valid: true, content: data.platform.content.filter(item => item.appId === app.id && item.enabled), addons,
+        valid: true, content: clientContent(data, app.id, license), addons,
         releases: data.platform.releases.filter(item => item.appId === app.id && item.status === 'Published' && inRollout(item, session.deviceId))
           .map(({ id, version, channel, notes, required }) => ({ id, version, channel, notes, required })),
+        files: data.platform.files.filter(item => item.appId === app.id && item.enabled)
+          .map(({ id, name, filename, fileSize, marked }) => ({ id, name, filename, fileSize, marked })),
       }
     }
     return { valid: operation !== 'end', expiresAt: license.expiresAt }
@@ -558,12 +700,28 @@ async function clientRoute(request, env, operation) {
 async function storeRoute(request, env, id) {
   if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
   await rateLimit(env.DB, request, 'signed-store', 60)
-  const payload = await readPayload(request)
+  const raw = await readBody(request)
+  const { data } = await readWorkspace(env.DB, 'live')
+  const store = getRecord(data.platform.stores, id, 'Store')
+  if (store.provider && store.provider !== 'Custom') {
+    const event = await providerOrder(store, request.headers, raw, env)
+    if (!event) return json({ received: true })
+    const { result } = await updateWorkspace(env.DB, 'live', current => {
+      const selected = getRecord(current.platform.stores, id, 'Store')
+      if (selected.signingVault !== store.signingVault) throw new HttpError(403, 'The signing configuration changed.')
+      return acceptOrder(current, selected, event, manage, addEvent)
+    })
+    if (event.delivery === 'SellAuth' || event.delivery === 'Shoppex') {
+      if (!result.keys?.length) throw new HttpError(409, 'This order does not have deliverable keys.')
+      if (event.delivery === 'SellAuth') return new Response(result.keys.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } })
+      return json({ data: { service_text: result.keys.join('\n'), dynamic_response: { keys: result.keys }, deliveryType: 'DYNAMIC', count: result.keys.length } })
+    }
+    return json({ received: true, status: result.status, duplicate: !!result.duplicate })
+  }
+  const payload = parseObject(raw)
   const { event, signature, timestamp } = payload
   if (typeof event !== 'string' || event.length > 6000 || !/^[a-f0-9]{128}$/i.test(signature || '')
     || !Number.isInteger(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) throw new HttpError(400, 'Invalid signed event envelope.')
-  const { data } = await readWorkspace(env.DB, 'live')
-  const store = getRecord(data.platform.stores, id, 'Store')
   const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16))
   const publicKey = await crypto.subtle.importKey('raw', bytes(store.publicKey), 'Ed25519', false, ['verify'])
   const valid = await crypto.subtle.verify('Ed25519', publicKey, bytes(signature), new TextEncoder().encode(id + '.' + timestamp + '.' + event))
@@ -577,6 +735,26 @@ async function storeRoute(request, env, id) {
     return acceptOrder(current, selected, decoded, manage, addEvent)
   })
   return json(result)
+}
+
+async function checkOrderRefund(request, env, url, id) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
+  sameOrigin(request, url)
+  await rateLimit(env.DB, request, 'store-reconcile', 12)
+  const { data } = await readWorkspace(env.DB, 'live')
+  const access = accessFor(data, request, env)
+  if (access.role !== 'owner') throw new HttpError(403, 'Only the owner can reconcile orders.')
+  const order = getRecord(data.platform.orders, id, 'Order')
+  const store = getRecord(data.platform.stores, order.storeId, 'Store')
+  if (order.status === 'Refunded') return json({ refunded: true })
+  if (!await reconcileRefund(store, order, env)) return json({ refunded: false })
+  const parentId = order.parentId || order.orderId
+  await updateWorkspace(env.DB, 'live', current => {
+    const currentStore = getRecord(current.platform.stores, store.id, 'Store')
+    if (currentStore.apiVault !== store.apiVault) throw new HttpError(409, 'The store configuration changed. Refresh and retry.')
+    acceptOrder(current, currentStore, { type: 'refund', eventId: 'provider-refund:' + order.id, orderId: parentId, parentId }, manage, addEvent)
+  })
+  return json({ refunded: true })
 }
 
 async function developerRoute(request, env, resource) {
@@ -610,16 +788,24 @@ export default {
     try {
       if (pathname === '/mcp') return await mcpRoute(request, env)
       const workspace = url.searchParams.get('workspace') === 'sample' ? 'sample' : 'live'
-      const portalMatch = pathname.match(/^\/api\/portal\/(customer|reseller)\/(login|register|logout|view|action|download\/[a-z0-9-]+)$/)
+      const portalMatch = pathname.match(/^\/api\/portal\/(customer|reseller)\/(login|register|logout|view|action|download\/[a-z0-9-]+|file\/[a-z0-9-]+|support\/[a-z0-9-]+(?:\/[a-z0-9-]+)?)$/)
       if (portalMatch) return await portalRoute(request, env, url, portalMatch[1], portalMatch[2])
       const releaseMatch = pathname.match(/^\/api\/releases\/([a-z0-9-]+)\/upload$/)
       if (releaseMatch && method === 'PUT') return await uploadRelease(request, url, env, releaseMatch[1])
-      const clientMatch = pathname.match(/^\/api\/v1\/(sign-in|heartbeat|end|content|download)$/)
+      const fileMatch = pathname.match(/^\/api\/files\/([a-z0-9-]+)\/upload$/)
+      if (fileMatch && method === 'PUT') return await uploadProtected(request, url, env, fileMatch[1])
+      const supportMatch = pathname.match(/^\/api\/support\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/)
+      if (supportMatch) return await supportAttachment(request, url, env, supportMatch[1], supportMatch[2])
+      const clientMatch = pathname.match(/^\/api\/v1\/(sign-in|heartbeat|end|content|download|file)$/)
       if (clientMatch) return await clientRoute(request, env, clientMatch[1])
       const developerMatch = pathname.match(/^\/api\/developer\/(applications|licenses|customers|sessions|activity)$/)
       if (developerMatch) return await developerRoute(request, env, developerMatch[1])
       const storeMatch = pathname.match(/^\/api\/stores\/([a-z0-9-]+)\/events$/)
       if (storeMatch) return await storeRoute(request, env, storeMatch[1])
+      const orderMatch = pathname.match(/^\/api\/orders\/([a-z0-9-]+)\/reconcile$/)
+      if (orderMatch) return await checkOrderRefund(request, env, url, orderMatch[1])
+      const botMatch = pathname.match(/^\/api\/bots\/([a-z0-9-]+)\/(updates|register|disconnect|status)$/)
+      if (botMatch) return await botRoute(request, env, url, botMatch[1], botMatch[2])
 
       if (pathname === '/api/activate' || pathname === '/api/check') {
         if (method !== 'POST') throw new HttpError(405, 'Use POST.')
@@ -646,7 +832,7 @@ export default {
       if (method === 'POST' && (pathname === '/api/manage' || pathname === '/api/test')) {
         sameOrigin(request, url)
         await rateLimit(env.DB, request, 'console', 120)
-        const payload = await prepareWebhook(await prepareAction(await readPayload(request)), env)
+        const payload = await prepareBot(await prepareWebhook(await prepareAction(await prepareStore(await readPayload(request), env)), env), env)
         if (pathname === '/api/test' && workspace !== 'sample') throw new HttpError(403, 'Activation tests are available in Sandbox.')
         const { data, result } = await updateWorkspace(env.DB, workspace, current => {
           const writer = workspace === 'live' ? accessFor(current, request, env) : access

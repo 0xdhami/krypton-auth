@@ -13,8 +13,8 @@ import './style.css'
 
 const navigation = [
   ['Overview', [['overview', 'Overview', OverviewTiles], ['dashboard', 'Dashboard', LayoutDashboard], ['analytics', 'Analytics', AnalyticsBars], ['activity', 'Activity log', FileList]]],
-  ['Selling', [['licenses', 'License keys', KeyRound], ['customers', 'Customers', FileList], ['resellers', 'Resellers', LicenseTicket], ['stores', 'Stores', AppStack], ['support', 'Support inbox', FileList]]],
-  ['Your app', [['applications', 'Applications', AppWindow], ['settings', 'App settings', PanelLeft], ['devices', 'Devices', Laptop], ['sessions', 'Sessions', History], ['resets', 'Device resets', RotateCcw], ['rules', 'Access rules', ShieldCheck], ['releases', 'Releases', Upload], ['content', 'Texts & add-ons', FileList]]],
+  ['Selling', [['licenses', 'License keys', KeyRound], ['customers', 'Customers', FileList], ['resellers', 'Resellers', LicenseTicket], ['stores', 'Stores', AppStack], ['bots', 'Bots', CodeXml], ['support', 'Support inbox', FileList]]],
+  ['Your app', [['applications', 'Applications', AppWindow], ['settings', 'App settings', PanelLeft], ['devices', 'Devices', Laptop], ['sessions', 'Sessions', History], ['resets', 'Device resets', RotateCcw], ['rules', 'Access rules', ShieldCheck], ['releases', 'Releases', Upload], ['files', 'Protected files', ArrowDownToLine], ['content', 'Texts & add-ons', FileList]]],
   ['Developer tools', [['api', 'Program API', CodeXml], ['sdk', 'SDK examples', CodeXml], ['developer', 'Developer credentials', KeyRound], ['webhooks', 'Webhooks', Upload], ['mcp', 'Assistant reviews', ShieldCheck], ['team', 'Team access', Package]]],
 ]
 const pages = Object.fromEntries(navigation.flatMap(([, items]) => items.map(item => [item[0], item[1]])))
@@ -30,12 +30,14 @@ const stateDescriptions = {
   customers: 'Manage customer sign-in and license redemption.',
   resellers: 'Manage partner balances, prices and purchases.',
   stores: 'Map signed orders to license plans and review delivery.',
+  bots: 'Configure authorized Telegram and Discord staff commands.',
   support: 'Reply to conversations from the customer portal.',
   settings: 'Manage licensing policy and app credentials.',
   sessions: 'Review sign-ins and end program sessions.',
   resets: 'Review customer device move requests.',
   rules: 'Control application access by device, IP or country.',
   releases: 'Draft, publish and archive application updates.',
+  files: 'Manage files for active licenses and review download traces.',
   content: 'Manage remotely delivered text and the add-on catalog.',
   developer: 'Issue app-scoped read credentials for automation.',
   webhooks: 'Configure signed notifications and review delivery attempts.',
@@ -43,8 +45,8 @@ const stateDescriptions = {
   mcp: 'Connect assistant tools and approve requested changes.',
   team: 'Grant operators access to specific applications.',
 }
-const platformPages = new Set(['analytics', 'customers', 'resellers', 'stores', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'content', 'developer', 'webhooks', 'mcp', 'team'])
-const restrictedPages = new Set(['resellers', 'stores', 'developer', 'webhooks', 'team'])
+const platformPages = new Set(['analytics', 'customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
+const restrictedPages = new Set(['resellers', 'stores', 'bots', 'developer', 'webhooks', 'team'])
 const fmt = new Intl.NumberFormat()
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
@@ -574,7 +576,8 @@ function App() {
   async function mutate(action, input, { inline = false } = {}) {
     setBusy(true)
     setError('')
-    const endpoint = action === 'test' ? 'test' : 'manage'
+    const botSync = ['bot-register', 'bot-disconnect', 'bot-status'].includes(action)
+    const endpoint = botSync ? 'bots/' + input.id + '/' + action.slice(4) : action === 'test' ? 'test' : 'manage'
     try {
       const response = await fetch('/api/' + endpoint + '?workspace=' + workspace, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...input }),

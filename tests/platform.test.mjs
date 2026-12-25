@@ -3,6 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import worker from '../dist/server/index.js'
+import { createHmac } from 'node:crypto'
+import { totp } from '../worker/account.js'
 
 const origin = 'https://console.example.test'
 const owner = 'owner@example.test'
@@ -24,7 +26,7 @@ function fixture() {
   const files = new Map()
   const bucket = {
     put: async (key, stream) => { files.set(key, await new Response(stream).arrayBuffer()) },
-    get: async key => files.has(key) ? { body: files.get(key), size: files.get(key).byteLength } : null,
+    get: async key => files.has(key) ? { body: files.get(key), size: files.get(key).byteLength, arrayBuffer: async () => files.get(key) } : null,
     delete: async key => { files.delete(key) },
   }
   globalThis.FixedLengthStream ??= class extends TransformStream {
@@ -38,21 +40,26 @@ function fixture() {
   }
   const env = { DB: db, BUCKET: bucket, CONSOLE_OWNER_EMAIL: owner, CONSOLE_VAULT_KEY: 'a1'.repeat(32), CONSOLE_WEBHOOK_HOSTS: 'receiver.example.test' }
 
-  async function call(path, { body, expected = 200, email = owner, token, cookie, method, binary, background = false } = {}) {
-    const headers = { origin, 'CF-Connecting-IP': '192.0.2.10' }
+  async function call(path, { body, raw, signedHeaders = {}, expected = 200, email = owner, token, cookie, method, binary, background = false } = {}) {
+    const headers = { origin, 'CF-Connecting-IP': '192.0.2.10', ...signedHeaders }
     if (email) Object.assign(headers, { 'oai-authenticated-user-id': email, 'oai-authenticated-user-email': email })
     if (cookie) headers.Cookie = cookie
     if (token) headers.Authorization = 'Bearer ' + token
-    if (body) headers['Content-Type'] = 'application/json'
+    if (body || raw) headers['Content-Type'] = 'application/json'
     if (binary) headers['Content-Type'] = 'application/zip'
     const pending = []
     const response = await worker.fetch(new Request(origin + path, {
-      headers, method: method || (body ? 'POST' : 'GET'), body: binary || (body ? JSON.stringify(body) : undefined),
+      headers, method: method || (body || raw ? 'POST' : 'GET'), body: binary || raw || (body ? JSON.stringify(body) : undefined),
     }), env, background ? { waitUntil: promise => pending.push(promise) } : undefined)
     await Promise.all(pending)
-    if (binary || response.headers.get('Content-Type') === 'application/zip') {
+    if (binary || response.headers.has('Content-Disposition') || response.headers.get('Content-Type') === 'application/zip') {
       assert.equal(response.status, expected, path + (response.ok ? '' : ' ' + await response.text()))
       return response
+    }
+    if (response.headers.get('Content-Type')?.startsWith('text/plain')) {
+      const text = await response.text()
+      assert.equal(response.status, expected, text)
+      return { text }
     }
     const json = await response.json()
     if (expected !== null) assert.equal(response.status, expected, path + ' ' + JSON.stringify(json))
@@ -262,4 +269,232 @@ test('signed outgoing webhooks retain event IDs across backed-off delivery attem
     assert.equal(captured[0], captured[1])
     assert.equal((await call('/api/workspace')).data.platform.deliveries[0].status, 'Delivered')
   } finally { globalThis.fetch = original }
+})
+
+test('authenticator codes cannot be replayed and recovery codes work once', async () => {
+  const { call, manage, createApp, portal } = fixture()
+  const appId = await createApp('Authenticator app')
+  await manage('customer-save', { appId, username: 'buyer', email: 'buyer@example.test', password })
+  const login = { appId, username: 'buyer', password }
+  const { cookie } = await portal('customer', 'login', login)
+  const enrollment = (await portal('customer', 'action', { action: 'totp-start', current: password }, cookie)).result
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  const bits = Array.from(enrollment.setupSecret, char => alphabet.indexOf(char).toString(2).padStart(5, '0')).join('')
+  const secret = Array.from(bits.match(/.{8}/g), byte => parseInt(byte, 2).toString(16).padStart(2, '0')).join('')
+  const current = Math.floor(Date.now() / 30_000)
+  assert.equal(await totp(Buffer.from('12345678901234567890').toString('hex'), 1), '287082')
+  const used = await totp(secret, current)
+  const confirmation = await portal('customer', 'action', { action: 'totp-confirm', code: used }, cookie)
+  assert.equal(confirmation.result.recoveryCodes.length, 8)
+  assert.ok(!JSON.stringify(await call('/api/workspace')).includes(enrollment.setupSecret))
+  await portal('customer', 'login', login, null, 401)
+  await portal('customer', 'login', { ...login, code: used }, null, 401)
+  const recovery = confirmation.result.recoveryCodes[0]
+  const other = await portal('customer', 'login', { ...login, code: recovery })
+  await portal('customer', 'login', { ...login, code: recovery }, null, 401)
+  assert.equal((await portal('customer', 'view', null, other.cookie)).browsers.length, 2)
+  await portal('customer', 'action', { action: 'browser-revoke', id: 'others' }, cookie)
+  await portal('customer', 'view', null, other.cookie, 401)
+})
+
+const sign = (secret, raw) => createHmac('sha256', secret).update(raw).digest('hex')
+
+test('Stripe verifies signed paid events and applies only complete refunds', async () => {
+  const { call, manage, createApp } = fixture()
+  const appId = await createApp('Stripe fixture')
+  const secret = 'whsec_fixture_only_000'
+  const row = (await manage('store-save', { provider:'Stripe', appId, name:'Stripe', product:'test-pro', currency:'USD', amountMinor:1200, days:30, limit:1, signingSecret:secret })).data.platform.stores[0]
+  assert.ok(!JSON.stringify(row).includes(secret))
+  const path = '/api/stores/' + row.id + '/events'
+  const send = (event, expected = 200) => {
+    const raw = JSON.stringify(event), time = Math.floor(Date.now() / 1000)
+    return call(path, { raw, expected, signedHeaders: { 'Stripe-Signature':'t=' + time + ',v1=' + sign(secret, time + '.' + raw) } })
+  }
+  const checkout = status => ({ id:'evt_fixture', type:'checkout.session.completed', data:{ object: {
+    mode:'payment', payment_status:status, payment_intent:'pi_fixture_1', amount_total:1200, currency:'usd',
+    metadata:{ license_product:'test-pro', license_quantity:'1' },
+  } } })
+  await send(checkout('unpaid'))
+  assert.equal((await call('/api/workspace')).data.licenses.length, 0)
+  await send(checkout('paid'))
+  await send(checkout('paid'))
+  await send({ id:'evt_part',type:'charge.refunded',data:{object:{refunded:false,payment_intent:'pi_fixture_1'}} })
+  assert.equal((await call('/api/workspace')).data.licenses[0].banned, false)
+  await send({ id:'evt_full',type:'charge.refunded',data:{object:{refunded:true,payment_intent:'pi_fixture_1'}} })
+  const state = (await call('/api/workspace')).data
+  assert.equal(state.licenses.length, 1)
+  assert.equal(state.licenses[0].banned, true)
+})
+
+test('SellAuth and Shoppex deliver stable license keys on signed retries', async () => {
+  const { call, manage, createApp } = fixture()
+  const appId = await createApp('Dynamic delivery')
+  const secret = 'fixture-merchant-secret'
+  const mapping = async provider => (await manage('store-save', {
+    provider, appId, name:provider, providerAccount:'10001', product:'prod-1', variant:'var-1',
+    currency:'USD', amountMinor:1200, days:30, limit:1, signingSecret:secret,
+  })).data.platform.stores[0].id
+  const sa = await mapping('SellAuth')
+  const rawSellAuth = JSON.stringify({ event:'INVOICE.ITEM.DELIVER-DYNAMIC', unique_id:'sa-invoice', shop_id:10001,
+    status:'completed', paid:'12.00', currency:'USD', item:{id:'line-1',product_id:'prod-1',variant_id:'var-1',quantity:1,total_price:'12.00'} })
+  const sendSellAuth = () => call('/api/stores/' + sa + '/events', { raw:rawSellAuth, signedHeaders:{'X-Signature':sign(secret,rawSellAuth)} })
+  assert.equal((await sendSellAuth()).text, (await sendSellAuth()).text)
+  const sx = await mapping('Shoppex')
+  const rawShoppex = JSON.stringify({ shop:{id:10001},invoice:{uniqid:'sx-invoice',status:'COMPLETED',currency:'USD'},
+    product:{type:'DYNAMIC'},line_item:{id:'line-2',product_id:'prod-1',variant_id:'var-1',quantity:1,total:'12.00'} })
+  const time = Math.floor(Date.now()/1000)
+  const sendShoppex = () => call('/api/stores/' + sx + '/events', { raw:rawShoppex, signedHeaders:{
+    'X-Shoppex-Delivery-Id':'delivery-1','X-Shoppex-Idempotency-Key':'delivery-1','X-Shoppex-Timestamp':String(time),
+    'X-Shoppex-Signature-V2':'v1,t=' + time + ',h=' + sign(secret,'delivery-1.' + time + '.' + rawShoppex),
+  } })
+  assert.deepEqual((await sendShoppex()).data.dynamic_response.keys, (await sendShoppex()).data.dynamic_response.keys)
+  assert.equal((await call('/api/workspace')).data.licenses.length, 2)
+})
+
+test('Telegram honors verified actor scope and does not execute a retried command twice', async () => {
+  const { call, manage, createApp } = fixture()
+  const appId = await createApp('Telegram fixture')
+  const configured = await manage('bot-save', { provider:'Telegram', appId, name:'Fixture bot', token:'123456:fixtureonly000000000000000', users:'10001', channel:'10001', grants:['issue'] })
+  const id = configured.result.id
+  let webhookSecret
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    assert.equal(new URL(url).hostname, 'api.telegram.org')
+    if (url.endsWith('/setWebhook')) webhookSecret = JSON.parse(options.body).secret_token
+    return Response.json({ ok:true, result:{ username:'fixture_bot' } })
+  }
+  try { await call('/api/bots/' + id + '/register', { body:{} }) }
+  finally { globalThis.fetch = originalFetch }
+  assert.ok(webhookSecret)
+  const send = (sender, number, secret = webhookSecret, expected = 200) => call('/api/bots/' + id + '/updates', {
+    email:null, signedHeaders:{'X-Telegram-Bot-Api-Secret-Token':secret}, expected,
+    body:{update_id:number,message:{date:Math.floor(Date.now()/1000),text:'/create 30 1',from:{id:sender},chat:{id:10001,type:'private'}}},
+  })
+  await send(10001, 1, 'wrong-secret', 401)
+  await send(10002, 2)
+  assert.equal((await call('/api/workspace')).data.licenses.length, 0)
+  assert.equal((await send(10001, 3)).method, 'sendMessage')
+  assert.equal((await send(10001, 3)).ok, true)
+  assert.equal((await call('/api/workspace')).data.licenses.length, 1)
+})
+
+test('Discord verifies the raw interaction and sends authorized results privately', async () => {
+  const { call, manage, createApp } = fixture()
+  const appId = await createApp('Discord fixture')
+  const { privateKey, publicKey } = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])
+  const client = '100000000000001', guild = '100000000000002', role = '100000000000003'
+  const { result: { id } } = await manage('bot-save', { provider: 'Discord', appId, client, channel: guild, roles: role, grants: ['issue'],
+    publicKey: Buffer.from(await crypto.subtle.exportKey('raw', publicKey)).toString('hex') })
+  const send = async (body, expected = 200, tamper = false) => {
+    const raw = JSON.stringify(body), time = String(Math.floor(Date.now() / 1000))
+    const signature = Buffer.from(await crypto.subtle.sign('Ed25519', privateKey, Buffer.from(time + raw))).toString('hex')
+    return call('/api/bots/' + id + '/updates', { email: null, raw: tamper ? raw + ' ' : raw, expected, signedHeaders: {
+      'X-Signature-Timestamp': time, 'X-Signature-Ed25519': signature,
+    } })
+  }
+  assert.equal((await send({ type: 1, application_id: client })).type, 1)
+  const event = { type: 2, id: '100000000000004', application_id: client, guild_id: guild,
+    member: { user: { id: '100000000000005' }, roles: [role] },
+    data: { name: 'license', options: [{ name: 'action', value: 'create' }] } }
+  await send(event, 401, true)
+  await send({ ...event, guild_id: '100000000000006' })
+  assert.equal((await call('/api/workspace')).data.licenses.length, 0)
+  assert.equal((await send(event)).data.flags, 64)
+  await send(event)
+  assert.equal((await call('/api/workspace')).data.licenses.length, 1)
+})
+
+test('private protected files are attributed and support attachments stay in their thread', async () => {
+  const { call, manage, createApp, issue, portal } = fixture()
+  const appId = await createApp('Resources')
+  const otherApp = await createApp('Other resources')
+  const key = await issue(appId)
+  await manage('customer-save', { appId, username: 'fixture', email: 'customer@example.test', password })
+  const { cookie } = await portal('customer', 'login', { appId, username: 'fixture', password })
+  const { data } = await manage('file-save', { appId, name: 'Asset', marked: true })
+  const id = data.platform.files[0].id
+  const contents = Buffer.from('original content')
+  await call('/api/files/' + id + '/upload?name=original.bin&size=' + contents.length, { method: 'PUT', binary: contents })
+  await manage('file-toggle', { id })
+  await portal('customer', 'file/' + id, undefined, cookie, 403)
+  await portal('customer', 'action', { action: 'redeem', key }, cookie)
+  const download = await portal('customer', 'file/' + id, undefined, cookie)
+  const archive = Buffer.from(await download.arrayBuffer())
+  assert.equal(archive.readUInt32LE(), 0x04034b50)
+  assert.ok(archive.includes(contents))
+  const trace = download.headers.get('X-License-Trace')
+  assert.ok(trace && archive.includes(trace))
+  assert.equal((await call('/api/workspace')).data.platform.fileTraces[0].id, trace)
+  const outsider = await call('/api/v1/sign-in', { email: null, body: { appId: otherApp, key: await issue(otherApp), deviceId: 'other-pc' } })
+  await call('/api/v1/file', { email: null, token: outsider.token, body: { fileId: id }, expected: 403 })
+  const thread = (await portal('customer', 'action', { action: 'support', subject: 'File question', message: 'Here is my screen.' }, cookie)).view.threads[0]
+  const path = '/api/portal/customer/support/' + thread.id
+  const png = Buffer.from('89504e470d0a1a0a11223344', 'hex')
+  await call(path + '?name=screen.png&size=' + png.length, { email: null, cookie, method: 'PUT', binary: png })
+  const { threads } = await portal('customer', 'view', undefined, cookie)
+  const attachment = threads[0].messages.at(-1).attachment
+  assert.ok(attachment.id)
+  const retrieved = await call('/api/support/' + thread.id + '/' + attachment.id)
+  assert.deepEqual(Buffer.from(await retrieved.arrayBuffer()), png)
+  await call(path + '/' + attachment.id, { email: null, expected: 401 })
+})
+
+test('application messages, range precedence and license text overrides apply to program sessions', async () => {
+  const { call, manage, issue, createApp } = fixture()
+  const appId = await createApp('Rules fixture')
+  await manage('app-messages', { id: appId, welcome: 'Welcome to {app}', blocked: '{device} is blocked' })
+  const key = await issue(appId)
+  await manage('rule-save', { appId, kind: 'IPv4 range', value: '192.0.2.0/24' })
+  const login = { appId, key, deviceId: 'fixture PC' }
+  assert.equal((await call('/api/v1/sign-in', { body: login, expected: 403 })).error, 'fixture PC is blocked')
+  await manage('rule-save', { appId, kind: 'Device', value: 'fixture PC', decision: 'Allow' })
+  const response = await manage('content-save', { appId, name: 'banner', value: 'Default', onSignIn: true })
+  await manage('content-override', { id: response.data.platform.content[0].id, license: response.data.licenses[0].id.slice(0, 8), value: 'Custom' })
+  const session = await call('/api/v1/sign-in', { body: login })
+  assert.equal(session.message, 'Welcome to Rules fixture')
+  assert.equal(session.content[0].value, 'Custom')
+  await manage('app-delete', { id: appId, confirm: 'Rules fixture' }, 409)
+  const empty = await createApp('Empty fixture')
+  await manage('app-delete', { id: empty, confirm: 'wrong' }, 400)
+  assert.ok(!(await manage('app-delete', { id: empty, confirm: 'Empty fixture' })).data.applications.some(app => app.id === empty))
+})
+
+test('Sell.app verifies the delivery and reconciles the current refund state without reissuing', async () => {
+  const { call, manage, createApp } = fixture()
+  const appId = await createApp('Sell.app fixture')
+  const secret = 'fixture-webhook-secret'
+  const { data } = await manage('store-save', { appId, provider: 'Sell.app', name: 'Fixture store', providerAccount: 'fixture',
+    providerApiKey: 'fixture-api-token', signingSecret: secret, product: '77', variant: '91', currency: 'USD', amountMinor: 900, days: 30, limit: 1 })
+  const mapping = data.platform.stores[0]
+  const raw = JSON.stringify({ id: 'delivery-001', event: 'order.completed', data: { id: 1042 } })
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const webhookId = 'integration-event'
+  const signed = createHmac('sha256', secret).update(webhookId + '.' + timestamp + '.' + raw).digest('base64')
+  const send = () => call('/api/stores/' + mapping.id + '/events', { email: null, raw, signedHeaders: {
+    'webhook-id': webhookId, 'webhook-timestamp': timestamp, 'webhook-signature': 'v1,' + signed,
+  } })
+  const transport = globalThis.fetch
+  let refunded = 0
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, 'https://sell.app/api/v2/orders/1042')
+    assert.equal(init.headers['X-STORE'], 'fixture')
+    return Response.json({ data: { id: 1042, status: 'COMPLETED', totals: {
+      currency: 'USD', refund_currency: 'USD', total_cents: 900, refunded_total_cents: refunded,
+    }, line_items: [{ product_id: 77, product_variant_id: 91, quantity: 1, currency: 'USD', status: 'COMPLETED', total_cents: 900 }] } })
+  }
+  try {
+    await send()
+    await send()
+    const order = (await call('/api/workspace')).data.platform.orders[0]
+    assert.equal(order.delivery, 'Manual')
+    const reconcile = () => call('/api/orders/' + order.id + '/reconcile', { body: {} })
+    refunded = 450
+    assert.equal((await reconcile()).refunded, false)
+    refunded = 900
+    assert.equal((await reconcile()).refunded, true)
+    const current = (await call('/api/workspace')).data
+    assert.equal(current.licenses.length, 1)
+    assert.equal(current.licenses[0].banned, true)
+    assert.equal(current.platform.orders[0].status, 'Refunded')
+  } finally { globalThis.fetch = transport }
 })

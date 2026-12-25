@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Card } from './upstream/card'
 import { DAY, statusOf } from './model'
 import { Plus, RotateCcw, Upload } from './icons'
+import { extraSdkExamples, sdkExtensions } from './sdk-extra'
 
 const date = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 const money = value => new Intl.NumberFormat().format(value)
@@ -19,9 +20,37 @@ const permissionChoices = [
   ['apps', 'Edit app settings'], ['releases', 'Manage releases'], ['content', 'Manage texts and add-ons'],
   ['rules', 'Manage rules'], ['support', 'Reply to support'],
 ]
+const messageFields = [
+  ['welcome', 'Successful sign-in'], ['missing', 'Key not found'], ['banned', 'Banned key'], ['paused', 'Paused key'],
+  ['expired', 'Expired key'], ['activate', 'Unrecognized device'], ['deviceLimit', 'Device limit reached'],
+  ['blocked', 'Blocked by an access rule'], ['version', 'Update required'], ['sessionEnded', 'Program session ended'],
+].map(([name, label]) => field(name, label, 'text', { maxLength: 240 }))
 
 function Action({ children, primary, ...props }) {
   return <button type="button" className={'btn ' + (primary ? 'btn-primary' : 'btn-outline')} {...props}>{children}</button>
+}
+
+async function sendFile(path, file) {
+  const query = new URLSearchParams({ name: file.name, size: String(file.size) })
+  const response = await fetch(path + '?' + query, { method: 'PUT', body: file })
+  if (!response.ok) throw new Error((await response.json()).error || 'The upload failed.')
+}
+
+function FilePicker({ label, accept, busy, onSelect }) {
+  return <label className="btn btn-outline"><Upload size={15} />{busy ? 'Uploading…' : label}
+    <input className="sr-only" type="file" accept={accept} disabled={busy} onChange={event => {
+      const file = event.currentTarget.files[0]
+      event.currentTarget.value = ''
+      if (file) onSelect(file)
+    }} />
+  </label>
+}
+
+function ThreadMessages({ thread, path }) {
+  return <div className="event-list platform-messages">{thread.messages.map((message, index) => <div key={message.attachment?.id || index}>
+    <strong>{message.actor}</strong><time>{date(message.time)}</time>
+    {message.attachment ? <p><a href={path + '/' + message.attachment.id}>{message.attachment.name}</a></p> : <p>{message.text}</p>}
+  </div>)}</div>
 }
 
 function Field({ spec, row, apps }) {
@@ -58,6 +87,35 @@ function RecordForm({ title, fields, row, apps = [], saving, close, submit, labe
       <Action primary type="submit" disabled={saving}>{saving ? 'Saving…' : label}</Action>
     </div>
   </form>
+}
+
+function StoreForm({ apps, busy, close, submit }) {
+  const [provider, setProvider] = useState('Custom')
+  const choices = options(['Custom', 'Stripe', 'SellAuth', 'Shoppex', 'Sell.app'])
+  const authentication = provider === 'Custom' ? [field('publicKey', 'Ed25519 public key (hexadecimal)', 'text', { required: true, minLength: 64, maxLength: 64 })] : [
+    field('signingSecret', 'Provider signing secret', 'password', { required: true }),
+    field('providerAccount', provider === 'Sell.app' ? 'Store slug' : provider === 'Stripe' ? 'Connected account (optional)' : 'Shop ID', 'text', { required: provider !== 'Stripe' }),
+    ...(provider === 'SellAuth' ? [field('refundSecret', 'Refund notification signing secret', 'password')] : []),
+    ...(['Shoppex', 'Sell.app'].includes(provider) ? [field('providerApiKey', 'Provider API credential', 'password', { required: provider === 'Sell.app' })] : []),
+  ]
+  return <RecordForm title="Store connection" apps={apps} close={close} saving={busy} row={{ provider }} fields={[
+    applicationField, field('provider', 'Provider', 'select', { choices, onChange: event => setProvider(event.target.value) }),
+    field('name', 'Store name', 'text', { required: true }), field('product', 'Provider product ID', 'text', { required: true }), field('variant', 'Variant ID (optional)'),
+    ...authentication, field('currency', 'Currency code', 'text', { required: true, initial: 'USD', maxLength: 3 }),
+    field('amountMinor', 'Unit price in minor units', 'number', { required: true, min: 1 }),
+    field('days', 'Days (0 for lifetime)', 'number', { initial: 30, min: 0 }), field('limit', 'Device limit', 'number', { initial: 1, min: 1 }),
+  ]} submit={submit} />
+}
+
+function BotForm({ apps, busy, close, submit }) {
+  const [provider, setProvider] = useState('Telegram')
+  return <RecordForm title="Bot connection" apps={apps} saving={busy} close={close} row={{ provider }} fields={[
+    applicationField, field('provider', 'Provider', 'select', { choices: options(['Telegram', 'Discord']), onChange: event => setProvider(event.target.value) }),
+    field('name', 'Display name'), field('channel', provider === 'Telegram' ? 'Allowed chat ID' : 'Discord server ID', 'text', { required: true }),
+    field('users', 'Allowed user IDs, separated by commas'), field('token', 'Bot token', 'password', { required: provider === 'Telegram' }),
+    ...(provider === 'Discord' ? [field('client', 'Discord application ID', 'text', { required: true }), field('publicKey', 'Discord public key', 'text', { required: true }), field('roles', 'Allowed role IDs, separated by commas')] : []),
+    field('grants', 'Command permissions', 'multi', { choices: permissionChoices.filter(([key]) => ['issue', 'adjust', 'ban', 'delete'].includes(key)) }),
+  ]} submit={submit} />
 }
 
 function Table({ columns, rows, empty = 'No records yet.' }) {
@@ -109,6 +167,8 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
   const [oneTime, setOneTime] = useState('')
   const [localError, setLocalError] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [reconciling, setReconciling] = useState(false)
+  const [storeNotice, setStoreNotice] = useState('')
 
   async function save(action, values) {
     setLocalError('')
@@ -121,6 +181,28 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
       setConfirm('')
     } catch (error) { setLocalError(error.message) }
   }
+  async function uploadFile(path, file) {
+    setLocalError('')
+    setUploading(true)
+    try {
+      await sendFile(path, file)
+      await reload()
+    } catch (error) { setLocalError(error.message) }
+    finally { setUploading(false) }
+  }
+  async function reconcileOrder(id) {
+    setLocalError('')
+    setStoreNotice('')
+    setReconciling(true)
+    try {
+      const response = await fetch('/api/orders/' + id + '/reconcile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error)
+      setStoreNotice(result.refunded ? 'Refund recorded. The order’s keys are revoked.' : 'The provider has no full refund for this order.')
+      await reload()
+    } catch (error) { setLocalError(error.message) }
+    finally { setReconciling(false) }
+  }
   function header(title, detail, controls) {
     return <div className="panel-heading"><div><h2>{title}</h2>{detail && <p>{detail}</p>}</div><div className="actions">{controls}</div></div>
   }
@@ -132,9 +214,9 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
 
   function section(title, detail, records, columns, options = {}) {
     return <Card className="panel">
-      {header(title, detail, options.fields && writer && (!options.owner || owner)
+      {header(title, detail, (options.fields || options.form) && writer && (!options.owner || owner)
         ? <Action onClick={() => setEditing(null)}><Plus size={16} />{options.label || 'Add record'}</Action> : null)}
-      {editing !== undefined && options.fields && editor(options.label || title, options.action, options.fields, editing)}
+      {editing !== undefined && (options.form ? options.form() : options.fields && editor(options.label || title, options.action, options.fields, editing))}
       <Table columns={columns} rows={records || []} empty={options.empty} />
     </Card>
   }
@@ -186,7 +268,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
   } else if (page === 'rules') {
     body = section('Access rules', 'Matching allow rules take precedence over block rules.', p.rules,
       [['Application', appName], ['Match', 'kind'], ['Value', 'value'], ['Decision', 'action'], ['Reason', 'reason'], ['Manage', row => writer && menu('Remove', () => save('rule-remove', { id: row.id }))]],
-      { label: 'New rule', action: 'rule-save', fields: [applicationField, field('kind', 'Match type', 'select', { choices: options(['Device', 'IP', 'Country']) }), field('value', 'Exact value', 'text', { required: true }), field('decision', 'Decision', 'select', { choices: options(['Block', 'Allow']) }), field('reason', 'Reason'), field('terminate', 'End matching active sessions', 'checkbox')] })
+      { label: 'New rule', action: 'rule-save', fields: [applicationField, field('kind', 'Match type', 'select', { choices: options(['Device', 'IP', 'IPv4 range', 'Network ASN', 'Country']) }), field('value', 'Match value', 'text', { required: true }), field('decision', 'Decision', 'select', { choices: options(['Block', 'Allow']) }), field('reason', 'Reason'), field('terminate', 'End matching active sessions', 'checkbox')] })
   } else if (page === 'team' && owner) {
     body = section('Team access', 'Members sign in with the authorized ChatGPT email address. Managers can change records for assigned applications.', p.members,
       [['Email', 'email'], ['Role', 'role'], ['Applications', row => row.apps.map(id => appName({ appId: id })).join(', ')], ['Daily limit', row => row.daily || 'Unlimited'], ['Access', enabled], ['Manage', row => <div className="actions">{menu('Edit', () => setEditing(row))}{row.enabled && menu('Revoke', () => save('member-remove', { id: row.id }))}</div>]],
@@ -218,10 +300,15 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
           field('registration', 'Allow customer registration', 'checkbox'), field('requireKey', 'Require a license at registration', 'checkbox'),
           field('trialDays', 'Trial days (0 for none)', 'number', { min: 0, initial: 0 }), field('trialDevices', 'Trial device limit', 'number', { min: 1, initial: 1 }), field('trialPerAddress', 'Trials per address', 'number', { min: 1, initial: 1 }),
         ]} saving={busy} submit={values => save('app-settings', { ...values, id: activeApp.id })} />}
+        {writer && <details className="platform-form"><summary>Program messages</summary>
+          <p className="muted">Use <code>{'{app}'}</code>, <code>{'{device}'}</code> and <code>{'{version}'}</code> in a message. Empty fields use the default message.</p>
+          <RecordForm key={activeApp.id} title="Sign-in and session messages" row={activeApp.messages} fields={messageFields} saving={busy} submit={values => save('app-messages', { ...values, id: activeApp.id })} />
+        </details>}
         {owner && <div className="platform-form"><h3>Application access</h3><p className="muted">{activeApp.hasSecret ? 'A program API secret is configured.' : 'This application has no program API secret.'} App ID <code>{activeApp.id}</code></p>
-          <div className="actions">{menu(activeApp.hasSecret ? 'Rotate secret and end sessions' : 'Generate secret', () => setConfirm('secret'))}{menu('Revoke all keys', () => setConfirm('revoke'))}</div>
+          <div className="actions">{menu(activeApp.hasSecret ? 'Rotate secret and end sessions' : 'Generate secret', () => setConfirm('secret'))}{menu('Revoke all keys', () => setConfirm('revoke'))}{menu('Delete empty application', () => setConfirm('delete'))}</div>
           {confirm === 'secret' && menu('Confirm new secret', () => save('app-secret', { id: activeApp.id }))}
           {confirm === 'revoke' && <RecordForm title="Confirm app-wide revocation" fields={[field('confirm', 'Type the application name', 'text', { required: true })]} saving={busy} submit={values => save('app-revoke', { ...values, id: activeApp.id })} />}
+          {confirm === 'delete' && <RecordForm title="Permanently delete this empty application" label="Delete application" fields={[field('confirm', 'Type the application name', 'text', { required: true })]} saving={busy} close={() => setConfirm('')} submit={values => save('app-delete', { ...values, id: activeApp.id })} />}
         </div>}
       </> : <p className="empty">Create an application first.</p>}
     </Card>
@@ -247,28 +334,61 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
           {menu(row.status === 'Draft' ? 'Publish' : 'Archive', () => save('release-status', { id: row.id, status: row.status === 'Draft' ? 'Published' : 'Archived' }), row.status === 'Archived' || (row.status === 'Draft' && !row.fileSize))}
         </div>]],
       { label: 'Draft release', action: 'release-save', fields: [applicationField, field('version', 'Version', 'text', { required: true }), field('channel', 'Channel', 'select', { choices: options(['Stable', 'Beta', 'Alpha']) }), field('rollout', 'Rollout percentage', 'number', { initial: 100, min: 1, max: 100 }), field('notes', 'Release notes', 'textarea'), field('required', 'Required update', 'checkbox')] })
+  } else if (page === 'files') {
+    body = <div className="page-content">
+      {section('Protected files', 'Active licenses can download enabled files. Traceable delivery wraps the original file in a ZIP with a unique reference.', p.files,
+        [['Name', 'name'], ['Application', appName], ['Access', enabled], ['Delivery', row => row.marked ? 'Traceable ZIP' : 'Original file'],
+          ['Downloads', 'downloads'], ['Manage', row => writer && <div className="actions">
+            {workspace === 'live' && <FilePicker label={row.fileSize ? 'Replace file' : 'Upload file'} busy={uploading} onSelect={file => uploadFile('/api/files/' + row.id + '/upload', file)} />}
+            {menu(row.enabled ? 'Disable' : 'Enable', () => save('file-toggle', { id: row.id }), !row.fileSize)}
+          </div>]],
+        { label: 'Add file', action: 'file-save', fields: [applicationField, field('name', 'Name', 'text', { required: true }), field('marked', 'Traceable delivery', 'checkbox')] })}
+      {section('Download traces', 'Look up the reference from a delivered ZIP.', p.fileTraces,
+        [['Trace reference', 'id'], ['File', row => (p.files || []).find(file => file.id === row.fileId)?.name || row.fileId], ['Account or license ID', 'ownerRef'], ['Downloaded', row => date(row.createdAt)]])}
+    </div>
   } else if (page === 'content') {
     body = <div className="page-content">
       <div className="actions">{['Texts and slides', 'Add-ons'].map(name => <Action key={name} primary={(panel || 'Texts and slides') === name} onClick={() => { setPanel(name); setEditing(undefined) }}>{name}</Action>)}</div>
       {panel !== 'Add-ons'
         ? section('Remote content', 'Enabled content is available to signed-in program sessions.', p.content,
-          [['Name', 'name'], ['Application', appName], ['Type', 'kind'], ['Value', row => row.value.slice(0, 80)], ['State', enabled], ['Manage', row => writer && menu('Edit', () => setEditing(row))]],
-          { label: 'Save text or slide', action: 'content-save', fields: [applicationField, field('name', 'Name', 'text', { required: true }), field('kind', 'Type', 'select', { choices: options(['Text', 'Slide']) }), field('value', 'Text or slide content', 'textarea', { required: true }), field('enabled', 'Enabled', 'checkbox', { initial: true }), field('onSignIn', 'Include on sign-in', 'checkbox')] })
+          [['Name', 'name'], ['Application', appName], ['Type', 'kind'], ['Value', row => (row.title || row.value).slice(0, 80)], ['State', enabled], ['Manage', row => writer && <div className="actions">{menu('Edit', () => { setConfirm(''); setEditing(row) })}{row.kind === 'Text' && menu('Set license override', () => { setEditing(undefined); setConfirm(row.id) })}</div>]],
+          { label: 'Save text or slide', action: 'content-save', fields: [applicationField, field('name', 'Name', 'text', { required: true }), field('kind', 'Type', 'select', { choices: options(['Text', 'Slide']) }), field('value', 'Text or slide description', 'textarea'), field('title', 'Slide title'), field('image', 'Slide image URL', 'url'), field('link', 'Slide link URL', 'url'), field('position', 'Slide position', 'number', { initial: 0, min: 0, max: 1000 }), field('enabled', 'Enabled', 'checkbox', { initial: true }), field('onSignIn', 'Include on sign-in', 'checkbox')] })
         : section('Add-on catalog', 'Issue single-use keys redeemable in the customer portal.', p.addons, [['Name', 'name'], ['Application', appName], ['Days', row => row.days || 'Permanent'], ['State', enabled], ['Issue', row => writer && menu('Create add-on key', () => save('addon-key', { id: row.id }))]],
           { label: 'Add-on', action: 'addon-save', fields: [applicationField, field('name', 'Name', 'text', { required: true }), field('days', 'Days (0 for permanent)', 'number', { min: 0, initial: 0 })] })}
+      {panel !== 'Add-ons' && confirm && <Card className="panel"><RecordForm title="License text override" fields={[
+        field('license', 'License support ID', 'text', { required: true }), field('value', 'Override text (leave empty to clear)', 'textarea'),
+      ]} saving={busy} close={() => setConfirm('')} submit={values => save('content-override', { ...values, id: confirm })} /></Card>}
     </div>
   } else if (page === 'stores' && owner) {
     body = <div className="page-content">
-      {section('Signed store mappings', 'Accept paid and refund events from a custom server using an Ed25519 public key.', p.stores,
-        [['Store', 'name'], ['Application', appName], ['Product', 'product'], ['Charge', row => row.amountMinor + ' ' + row.currency + ' minor units'], ['Enabled', enabled],
-          ['Events endpoint', row => <code>{'/api/stores/' + row.id + '/events'}</code>],
+      {section('Store connections', 'Map signed provider events to an application and an exact unit price.', p.stores,
+        [['Store', 'name'], ['Provider', row => row.provider || 'Custom'], ['Application', appName], ['Product', 'product'], ['Charge', row => row.amountMinor + ' ' + row.currency + ' minor units'], ['Enabled', enabled],
+          ['Events endpoint', row => <code>{location.origin + '/api/stores/' + row.id + '/events'}</code>],
           ['Manage', row => menu(row.enabled ? 'Pause' : 'Enable', () => save('store-toggle', { id: row.id }))]],
-        { label: 'Store mapping', action: 'store-save', fields: [applicationField, field('name', 'Store name', 'text', { required: true }), field('product', 'External product ID', 'text', { required: true }),
-          field('publicKey', 'Ed25519 public key (64 hex characters)', 'text', { required: true, minLength: 64, maxLength: 64 }),
-          field('currency', 'Currency', 'text', { required: true, initial: 'USD', maxLength: 3 }), field('amountMinor', 'Unit price in minor units', 'number', { required: true, min: 1 }),
-          field('days', 'Days (0 for lifetime)', 'number', { initial: 30, min: 0 }), field('limit', 'Device limit', 'number', { initial: 1, min: 1 })] })}
-      {section('Order history', 'Duplicate signed events reuse the recorded order. Refunds revoke its keys.', p.orders, [['Order', 'orderId'], ['Application', appName], ['Quantity', 'quantity'], ['Status', 'status'], ['Recorded', row => date(row.createdAt)]])}
-      <Card className="panel platform-form"><h3>Provider connections</h3><p className="muted">Custom signed events are available after configuration. SellAuth, Stripe, Shoppex and Sell.app have no live adapter in this release.</p></Card>
+        { label: 'Store connection', form: () => <StoreForm apps={apps} busy={busy} close={() => setEditing(undefined)} submit={values => save('store-save', values)} /> })}
+      {storeNotice && <p className="portal-notice" role="status">{storeNotice}</p>}
+      {section('Order history', 'Duplicate signed events reuse the recorded order. Full refunds revoke its keys.', p.orders,
+        [['Order', 'orderId'], ['Application', appName], ['Quantity', 'quantity'], ['Status', 'status'], ['Delivery', 'delivery'], ['Recorded', row => date(row.createdAt)],
+          ['Manage', row => row.status === 'Issued' && <div className="actions">
+            {menu('View issued keys', () => save('order-reveal', { id: row.id }))}
+            {row.delivery === 'Manual' && menu('Mark delivered', () => save('order-delivered', { id: row.id }))}
+            {workspace === 'live' && (p.stores || []).some(store => store.id === row.storeId && store.canReconcile) && menu('Check refund', () => reconcileOrder(row.id), reconciling)}
+          </div>]])}
+      <Card className="panel platform-form"><h3>Provider delivery</h3><p className="muted">SellAuth and Shoppex return keys through dynamic delivery. Stripe and Sell.app issue keys to the order ledger for staff delivery. Each connection needs its own signed webhook configuration.</p></Card>
+    </div>
+  } else if (page === 'bots' && owner) {
+    body = <div className="page-content">
+      {section('Telegram and Discord', 'Limit each bot to one application and explicitly allow staff accounts or roles.', p.bots,
+        [['Bot', 'name'], ['Application', appName], ['Provider', 'provider'], ['Connection', row => badge(row.enabled ? row.registered || row.lastSeen ? 'Connected' : 'Awaiting setup' : 'Disabled')],
+          ['Callback', row => <code>{location.origin + '/api/bots/' + row.id + '/updates'}</code>],
+          ['Manage', row => <div className="actions">
+            {menu('Register', () => save('bot-register', { id: row.id }), !row.enabled || workspace !== 'live')}
+            {menu('Check status', () => save('bot-status', { id: row.id }), workspace !== 'live')}
+            {menu('Disconnect', () => save(workspace === 'live' ? 'bot-disconnect' : 'bot-disable', { id: row.id }), !row.enabled)}
+          </div>]],
+        { label: 'Bot connection', form: () => <BotForm apps={apps} busy={busy} close={() => setEditing(undefined)} submit={values => save('bot-save', values)} /> })}
+      {section('Bot activity', 'Only authenticated commands from approved staff can change licensing records.', p.botEvents, [['Action', 'action'], ['Staff ID', 'actor'], ['Application', appName], ['Result', row => row.accepted ? 'Accepted' : 'Refused'], ['Time', row => date(row.time)]])}
+      <Card className="panel platform-form"><h3>Setup</h3><p className="muted">For Telegram, add the bot to the allowed chat and register the webhook. Issue keys only in a private chat. For Discord, paste the callback in the developer portal, install the application to the configured server, and register the license slash command. Discord responses are private to the staff member.</p></Card>
     </div>
   } else if (page === 'webhooks' && owner) {
     body = <div className="page-content">
@@ -284,12 +404,14 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
     </div>
   } else if (page === 'support') {
     const current = (p.threads || []).find(item => item.id === thread)
+    const path = '/api/support/' + thread
     body = <div className="page-content">
       {section('Support inbox', 'Customers start conversations from their portal.', p.threads,
         [['Conversation', 'subject'], ['Application', appName], ['Messages', row => row.messages.length], ['Manage', row => menu('Open', () => setThread(row.id))]])}
       {current && <Card className="panel">{header(current.subject, appName(current))}
-        <div className="event-list platform-messages">{current.messages.map((message, index) => <div key={index}><strong>{message.actor}</strong><time>{date(message.time)}</time><p>{message.text}</p></div>)}</div>
+        <ThreadMessages thread={current} path={path} />
         {writer && <RecordForm title="Reply" key={current.messages.length} fields={[field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => save('support-reply', { ...values, id: thread })} />}
+        {writer && workspace === 'live' && <FilePicker label="Attach image" accept="image/png,image/jpeg" busy={uploading} onSelect={file => uploadFile(path, file)} />}
       </Card>}
     </div>
   } else if (page === 'developer' && owner) {
@@ -364,16 +486,26 @@ export function SdkExamples({ applications, copy }) {
       `curl -fsS -X POST '${endpoint}heartbeat' -H "Authorization: Bearer $SESSION_TOKEN"`,
     ],
   }
-  const source = generators[language]().join('\n')
+  const all = { ...generators, ...extraSdkExamples(endpoint, appId) }
+  const result = all[language]()
+  const source = Array.isArray(result) ? result.join('\n') : result
+  function download() {
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = (language === 'Java' ? 'LicenseClient' : 'license-client') + '.' + sdkExtensions[language]
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
   return <Card className="panel platform-form">
     <h3>Program integration examples</h3>
     <p className="muted">Run the examples on a trusted server. Stop licensed access when the API denies a heartbeat.</p>
     <div className="platform-fields">
-      <Field spec={field('language', 'Language', 'select', { choices: options(Object.keys(generators)), onChange: event => setLanguage(event.target.value) })} row={{ language }} />
+      <Field spec={field('language', 'Language', 'select', { choices: options(Object.keys(all)), onChange: event => setLanguage(event.target.value) })} row={{ language }} />
       <Field spec={field('app', 'Application', 'select', { choices: (applications.length ? applications : [{ id: 'APP_ID', name: 'Application ID placeholder' }]).map(item => [item.id, item.name]), onChange: event => setApp(event.target.value) })} row={{ app: appId }} />
     </div>
     <pre tabIndex={0} className="code-block">{source}</pre>
-    <div><Action onClick={() => copy(source)}>Copy example</Action></div>
+    <div className="actions"><Action onClick={() => copy(source)}>Copy example</Action><Action onClick={download}>Download</Action></div>
   </Card>
 }
 
@@ -387,6 +519,46 @@ async function portalRequest(kind, operation, payload, signal) {
   return result
 }
 
+function PortalSecurity({ view, busy, act, result }) {
+  const [tab, setTab] = useState('Account')
+  const currentPassword = field('current', 'Current password', 'password', { required: true, autoComplete: 'current-password' })
+  const code = field('code', 'Authenticator or recovery code', 'text', { required: true, autoComplete: 'one-time-code', maxLength: 24 })
+  const preferences = view.account.preferences || {}
+  return <Card className="panel">
+    <div className="panel-heading"><div><h2>Account and security</h2><p>{view.account.email}</p></div>
+      <div className="actions">{['Account', 'Security', 'Browsers'].map(name => <Action primary={tab === name} key={name} onClick={() => setTab(name)}>{name}</Action>)}</div>
+    </div>
+    {tab === 'Account' && <RecordForm title="Profile preferences" row={preferences} fields={[
+      field('displayName', 'Display name', 'text', { maxLength: 64 }), field('timeZone', 'Time zone', 'text', { placeholder: 'Europe/London' }),
+      field('hour12', 'Use a 12-hour clock', 'checkbox'),
+    ]} saving={busy} submit={values => act('preferences', values)} />}
+    {tab === 'Security' && <>
+      {view.account.twoFactor
+        ? <RecordForm title="Disable authenticator" label="Disable authenticator" fields={[currentPassword, code]} saving={busy} submit={values => act('totp-disable', values)} />
+        : result?.setupSecret ? <>
+          <div className="platform-form"><p>Add this setup key to your authenticator app. It expires in ten minutes.</p>
+            <input className="control mono" aria-label="Authenticator setup key" readOnly value={result.setupSecret} onFocus={event => event.target.select()} />
+            <div><a className="btn btn-outline" href={result.authUri}>Open authenticator</a></div>
+          </div>
+          <RecordForm title="Confirm authenticator" label="Confirm" fields={[code]} saving={busy} submit={values => act('totp-confirm', values)} />
+        </> : <RecordForm title="Enable authenticator" label="Create setup key" fields={[currentPassword]} saving={busy} submit={values => act('totp-start', values)} />}
+      {result?.recoveryCodes && <div className="platform-form"><h3>Save these recovery codes now</h3><textarea readOnly className="control mono" rows={8} aria-label="Recovery codes" value={result.recoveryCodes.join('\n')} /></div>}
+      <RecordForm title="Change password" label="Change password" fields={[
+        currentPassword, field('password', 'New password', 'password', { minLength: 12, maxLength: 128, required: true, autoComplete: 'new-password' }),
+        ...(view.account.twoFactor ? [code] : []),
+      ]} saving={busy} submit={values => act('password-change', values)} />
+      <details className="platform-form"><summary>Delete your portal account</summary>
+        <p className="muted">This ends account access and revokes associated keys. Purchase records are retained for audit.</p>
+        <RecordForm title="Confirm account deletion" label="Delete account" fields={[currentPassword, ...(view.account.twoFactor ? [code] : []), field('confirm', 'Type DELETE to confirm', 'text', { required: true })]} saving={busy} submit={values => act('account-delete', values)} />
+      </details>
+    </>}
+    {tab === 'Browsers' && <><Table rows={view.browsers || []} columns={[
+      ['Browser', 'label'], ['Country', 'country'], ['Signed in', row => date(row.createdAt)], ['Access', row => row.current ? 'Current browser' : 'Active'],
+      ['Manage', row => !row.current && <Action disabled={busy} onClick={() => act('browser-revoke', { id: row.id })}>Sign out</Action>],
+    ]} /><div className="filters"><Action disabled={busy} onClick={() => act('browser-revoke', { id: 'others' })}>Sign out other browsers</Action></div></>}
+  </Card>
+}
+
 export function Portal({ kind, initialApp }) {
   const customer = kind === 'customer'
   const [view, setView] = useState(null)
@@ -396,6 +568,8 @@ export function Portal({ kind, initialApp }) {
   const [stock, setStock] = useState([])
   const [app, setApp] = useState(initialApp)
   const [register, setRegister] = useState(false)
+  const [securityOpen, setSecurityOpen] = useState(false)
+  const [securityResult, setSecurityResult] = useState(null)
   const title = customer ? 'Customer portal' : 'Reseller portal'
   useEffect(() => {
     const control = new AbortController()
@@ -415,9 +589,10 @@ export function Portal({ kind, initialApp }) {
         setRegister(false)
         setNotice('Account created. Sign in with your new credentials.')
       }
-      else if (operation === 'logout') { setView(null); setStock([]) }
+      else if (operation === 'logout') { setView(null); setStock([]); setSecurityResult(null); setSecurityOpen(false) }
       else {
         setView(result.view)
+        setSecurityResult(result.result)
         if (result.result?.keys) setStock(result.result.keys)
         setNotice('Saved.')
       }
@@ -425,11 +600,25 @@ export function Portal({ kind, initialApp }) {
     finally { setBusy(false) }
   }
   const act = (action, values) => submit('action', { action, ...values })
+  async function attach(thread, file) {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await sendFile('/api/portal/customer/support/' + thread.id, file)
+      setView(await portalRequest(kind, 'view'))
+      setNotice('Image attached.')
+    } catch (failure) { setError(failure.message) }
+    finally { setBusy(false) }
+  }
   return <div className="portal-shell">
     <header className="topbar"><a className="brand" href="/"><strong>License Console</strong></a>{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</header>
     <main className="portal-main">
-      <div className="page-heading"><div><h1>{title}</h1>{view && <p>{view.app?.portalWelcome || view.account.username}</p>}</div></div>
+      <div className="page-heading"><div><h1>{title}</h1>{view && <p>{view.app?.portalWelcome || view.account.preferences?.displayName || view.account.username}</p>}</div>
+        {view && <Action onClick={() => setSecurityOpen(!securityOpen)}>{securityOpen ? 'Close account settings' : 'Account settings'}</Action>}
+      </div>
       {error && <p className="error" role="alert">{error}</p>}{notice && <p className="portal-notice" role="status">{notice}</p>}
+      {view && securityOpen && <PortalSecurity view={view} busy={busy} act={act} result={securityResult} />}
       {!view ? <Card className="panel">
         {customer && <div className="filters"><Action primary={!register} onClick={() => setRegister(false)}>Sign in</Action><Action primary={register} onClick={() => setRegister(true)}>Create account</Action></div>}
         <RecordForm key={register ? 'register' : 'login'} title={register ? 'Create a customer account' : 'Sign in'} row={{ appId: app }} fields={[
@@ -437,6 +626,7 @@ export function Portal({ kind, initialApp }) {
         field('username', register ? 'Username' : 'Username or email', 'text', { required: true, autoComplete: 'username' }),
         ...(register ? [emailField, field('key', 'License key, if required')] : []),
         field('password', 'Password', 'password', { required: true, minLength: register ? 12 : undefined, autoComplete: register ? 'new-password' : 'current-password' }),
+        ...(!register ? [field('code', 'Authenticator or recovery code (if enabled)', 'text', { maxLength: 24, autoComplete: 'one-time-code' })] : []),
       ]} label={register ? 'Create account' : 'Sign in'} saving={busy} submit={values => { if (values.appId) setApp(values.appId); submit(register ? 'register' : 'login', values) }} /></Card>
         : customer ? <div className="page-content">
           <Card className="panel"><RecordForm title="Redeem a key" label="Redeem" fields={[field('key', 'License key', 'text', { required: true })]} saving={busy} submit={values => act('redeem', values)} /></Card>
@@ -446,13 +636,18 @@ export function Portal({ kind, initialApp }) {
           ]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Device reset requests</h2></div><Table rows={view.resets} columns={[['Device', 'deviceId'], ['Status', row => badge(row.status)], ['Requested', row => date(row.createdAt)]]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Available releases</h2></div><Table rows={view.releases.filter(row => row.fileSize)} columns={[['Version', 'version'], ['Channel', 'channel'], ['Download', row => <a className="btn btn-outline" href={'/api/portal/customer/download/' + row.id}>Download ZIP</a>]]} /></Card>
+          <Card className="panel"><div className="panel-heading"><h2>Protected files</h2></div><Table rows={view.files || []} columns={[
+            ['File', 'name'], ['Download', row => <a className="btn btn-outline" href={'/api/portal/customer/file/' + row.id}>{row.marked ? 'Download ZIP' : 'Download file'}</a>],
+          ]} /></Card>
           <Card className="panel"><RecordForm title="Redeem an add-on" label="Redeem" fields={[field('key', 'Add-on key', 'text', { required: true })]} saving={busy} submit={values => act('redeem-addon', values)} />
             <Table rows={view.entitlements || []} columns={[['Add-on', 'name'], ['Access', row => badge(row.active ? 'Enabled' : 'Expired')], ['Expiry', row => row.expiresAt ? date(row.expiresAt) : 'Permanent']]} />
           </Card>
           <Card className="panel"><RecordForm title="Contact support" label="Send" fields={[field('subject', 'Subject', 'text', { required: true }), field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', values)} /></Card>
-          {view.threads.map(thread => <Card className="panel" key={thread.id}><div className="panel-heading"><h2>{thread.subject}</h2></div><div className="event-list platform-messages">
-            {thread.messages.map((message, index) => <div key={index}><strong>{message.actor}</strong><time>{date(message.time)}</time><p>{message.text}</p></div>)}
-          </div><RecordForm key={thread.messages.length} title="Reply" label="Send" fields={[field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', { ...values, id: thread.id })} /></Card>)}
+          {view.threads.map(thread => <Card className="panel" key={thread.id}><div className="panel-heading"><h2>{thread.subject}</h2></div>
+            <ThreadMessages thread={thread} path={'/api/portal/customer/support/' + thread.id} />
+            <RecordForm key={thread.messages.length} title="Reply" label="Send" fields={[field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', { ...values, id: thread.id })} />
+            <FilePicker label="Attach image" accept="image/png,image/jpeg" busy={busy} onSelect={file => attach(thread, file)} />
+          </Card>)}
         </div> : <div className="page-content">
           <Card className="panel"><div className="panel-heading"><h2>{money(view.account.credits)} credits available</h2></div>
             <RecordForm title="Purchase keys" label="Purchase" fields={[field('id', 'Price', 'select', { required: true, choices: [['', 'Choose a price'], ...view.prices.map(price => [price.id, price.label + ' · ' + price.credits + ' credits per key'])] }), field('count', 'Quantity', 'number', { min: 1, max: 50, initial: 1 })]} saving={busy} submit={values => act('buy', values)} />

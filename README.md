@@ -48,10 +48,14 @@ production use needs per-entity storage and a retention policy.
 ### Program API
 
 Clients use `POST /api/v1/sign-in` with `appId`, `deviceId`, `version`
-and either `key` or `username` plus `password`. If an app secret is
+and either `key` or `username` plus `password`. Accounts with an authenticator
+also pass a current authenticator or recovery `code`. If an app secret is
 configured, send its bearer credential from a trusted backend. Use the
 returned session bearer for `heartbeat`, `content`, and `end` under
-`/api/v1/`. End client access on a refusal, and heartbeat every 30 seconds.
+`/api/v1/`. Content also lists entitled release and file IDs. Call
+`POST /api/v1/download` with `releaseId` or `POST /api/v1/file` with
+`fileId` to stream the corresponding attachment. End client access on a
+refusal, and heartbeat every 30 seconds.
 Legacy `/api/activate` and `/api/check` continue to work. Scoped developer
 tokens can read the resources shown in Developer credentials.
 
@@ -67,29 +71,59 @@ containing JSON, and a hexadecimal `signature`. Sign the UTF-8 concatenation
 Use the same event and order IDs when retrying a delivery. Store order
 credentials remain with the signer.
 
+Use **Stores** to create one signed mapping per product and variant. Enter
+the exact unit cost in minor units and use the endpoint shown for that mapping.
+
+- [Stripe Checkout](https://docs.stripe.com/checkout/fulfillment) uses
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+  and `charge.refunded`. Set `license_product`, `license_quantity` and,
+  when used, `license_variant` in server-created Checkout Session metadata.
+  The ledger holds the issued keys for staff delivery.
+- [SellAuth](https://docs.sellauth.com/developers/dynamic-delivery) and
+  [Shoppex](https://docs.shoppex.io/developers/dynamic-delivery) return issued
+  keys directly through their dynamic delivery callbacks. A separate SellAuth
+  notification signing secret enables refund and chargeback events.
+- [Sell.app](https://sell.app/docs/api/webhooks) uses the standard
+  `order.completed` subscription and a store-scoped read credential for
+  order verification. Staff deliver the recorded keys. Use **Check refund**
+  for Sell.app or Shoppex orders with a configured read credential. The
+  check reads provider state and revokes keys for confirmed full refunds.
+
+In **Bots**, set the app, bot credential, authorized staff IDs and chat or
+server. **Register** sets the Telegram webhook and commands. For Discord,
+set the displayed Interactions Endpoint URL in the Discord Developer Portal
+and use **Register** to publish the app's guild-scoped `/license` command.
+The bot activity list records accepted and refused commands. Telegram key
+creation goes to a private chat and Discord replies are ephemeral. See the
+[Telegram Bot API](https://core.telegram.org/bots/api#setwebhook) and
+[Discord interaction docs](https://docs.discord.com/developers/interactions/receiving-and-responding).
+
 Outgoing webhooks accept Discord webhooks or exact HTTPS hosts added to the
 server-side comma-separated `CONSOLE_WEBHOOK_HOSTS` allowlist. Never approve
 a host controlled by a tenant or customer. Verify the hexadecimal
 HMAC-SHA256 in `X-License-Signature` over
 `X-License-Timestamp + "." + rawBody`, using the displayed signing secret.
 Reject stale timestamps and deduplicate by `X-License-Event`.
-Deliveries use a bounded queue with exponential-style backoff, claimed
-attempts and response codes. The current deployment processes due work
-on Live console activity. An unattended worker schedule needs a separate
-trusted trigger.
+Deliveries use a bounded queue with backoff, claimed attempts and response
+codes. Live console activity and the owner-only `process_due_webhooks`
+assistant tool both process due work. `dryRun: true` checks for queued work
+without sending. An unattended deployment needs a scheduled trigger with
+owner access.
 
 Assistant tools read application totals and queue changes for an explicit,
-expiring review. Connect through the Sites personal plugin. Releases use a
-private R2 binding, with eligible members retrieving ZIPs from the portal.
-The ZIP check enforces length and signature. It is not a malware scanner.
+expiring review. Connect through the Sites personal plugin. Releases,
+protected files, and support images use private R2 storage. Marked file
+downloads include the original bytes and a trace reference in a ZIP.
+Support uploads accept PNG or JPEG files up to 5 MiB.
 
 ### Current coverage and follow-up
 
-Live provider-specific store adapters, bot commands, external identity
-providers, account 2FA and browser-session administration are not connected.
-Additional SDK languages, protected app files beyond release ZIPs, file
-watermarks, support attachments, custom response templates, and app deletion
-are still open. Staged releases,
-sample metrics and the sharing review are based on this console's retained
-records. The app uses device identifiers supplied by clients and does not
-claim hardware attestation or independent security certification.
+Provider connections need a real account configuration and a provider test
+delivery. Fixture tests cover signature verification, activation rules,
+deduplication, refund handling, authenticator and recovery codes, access
+isolation and file entitlements. Customer and reseller security includes
+authenticator setup, password changes, browser sign-out, and account deletion.
+The owner console uses Sites identity. Google sign-in and Telegram sign-in
+approval remain open. App deletion is available for empty applications.
+Applications with licensing history can be disabled. Sharing indicators
+use retained activity and device IDs supplied by client software.

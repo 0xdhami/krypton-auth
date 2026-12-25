@@ -4,9 +4,10 @@ import { HttpError, digest, equal, integer, mask, passwordHash, randomToken, sho
 export const HEARTBEAT_TTL = 120_000
 const PORTAL_TTL = 8 * 60 * 60 * 1000
 const LIMIT = 500
-const collections = ['members', 'customers', 'resellers', 'prices', 'ledger', 'sessions', 'resets', 'rules', 'releases', 'content', 'addons', 'addonKeys', 'entitlements', 'credentials', 'threads', 'portalSessions', 'refusals', 'stores', 'orders', 'webhooks', 'deliveries', 'reviews', 'registrations']
-const secrets = new Set(['secretHash', 'passwordHash', 'salt', 'tokenHash', 'storageKey', 'keyHash', 'issuedKeys', 'sealedTarget', 'sealedSecret'])
+const collections = ['members', 'customers', 'resellers', 'prices', 'ledger', 'sessions', 'resets', 'rules', 'releases', 'files', 'fileTraces', 'content', 'addons', 'addonKeys', 'entitlements', 'credentials', 'threads', 'portalSessions', 'refusals', 'stores', 'orders', 'webhooks', 'deliveries', 'reviews', 'registrations', 'bots', 'botEvents']
+const secrets = new Set(['secretHash', 'passwordHash', 'salt', 'tokenHash', 'storageKey', 'keyHash', 'issuedKeys', 'sealedTarget', 'sealedSecret', 'totpSecret', 'totpPending', 'lastTotp', 'recoveryHashes', 'totpPendingUntil', 'sealedBotToken', 'sealedBotSecret', 'botSecretHash', 'signingVault', 'apiVault', 'refundVault'])
 export const grants = ['issue', 'adjust', 'reset', 'ban', 'edit', 'delete', 'export', 'sessions', 'customers', 'apps', 'releases', 'content', 'rules', 'support']
+const messageCodes = ['welcome', 'missing', 'banned', 'paused', 'expired', 'activate', 'deviceLimit', 'blocked', 'version', 'sessionEnded']
 export const emailOf = value => short(value, 254).normalize('NFKC').toLowerCase()
 const rows = data => data.platform
 
@@ -43,7 +44,7 @@ export function workspaceView(data, access) {
   const visible = item => owner || access.apps.includes(item.appId)
   const platform = {}
   for (const name of collections) {
-    if (['portalSessions', 'addonKeys', 'registrations'].includes(name) || (['members', 'resellers', 'prices', 'ledger', 'credentials', 'stores', 'orders', 'webhooks', 'deliveries'].includes(name) && !owner)) continue
+    if (['portalSessions', 'addonKeys', 'registrations'].includes(name) || (['members', 'resellers', 'prices', 'ledger', 'credentials', 'stores', 'orders', 'webhooks', 'deliveries', 'bots', 'botEvents'].includes(name) && !owner)) continue
     platform[name] = rows(data)[name].filter(visible).map(safeRecord)
   }
   return {
@@ -114,7 +115,7 @@ export async function prepareAction(payload) {
     next.secret = randomToken()
     next.keyHash = await digest(next.secret)
   }
-  if (next.action === 'store-save') {
+  if (next.action === 'store-save' && (!next.provider || next.provider === 'Custom')) {
     const value = short(next.publicKey, 64)
     if (!/^[a-f0-9]{64}$/i.test(value)) throw new HttpError(400, 'Enter a 32-byte Ed25519 public key in hexadecimal.')
     try {
@@ -129,7 +130,7 @@ export function platformAction(data, payload, access, addEvent) {
   const state = rows(data)
   const { action, id } = payload
   const now = Date.now()
-  const ownerActions = ['member-save', 'member-remove', 'reseller-save', 'reseller-credit', 'price-save', 'credential-create', 'credential-revoke', 'app-secret', 'app-revoke', 'store-save', 'store-toggle']
+  const ownerActions = ['member-save', 'member-remove', 'reseller-save', 'reseller-credit', 'price-save', 'credential-create', 'credential-revoke', 'app-secret', 'app-revoke', 'app-delete', 'store-save', 'store-toggle', 'order-reveal', 'order-delivered']
   if (ownerActions.includes(action) && access.role !== 'owner') throw new HttpError(403, 'An owner must perform this action.')
   const audit = (type, appId, detail) => addEvent(data, type, appId, detail, now, null, access.email)
   switch (action) {
@@ -226,15 +227,20 @@ export function platformAction(data, payload, access, addEvent) {
     case 'rule-save': {
       const app = getRecord(data.applications, payload.appId, 'Application')
       authorize(access, app.id, 'rules')
-      const kind = cnst(payload.kind, ['Device', 'IP', 'Country'], '')
+      const kind = cnst(payload.kind, ['Device', 'IP', 'IPv4 range', 'Network ASN', 'Country'], '')
       const value = text(payload, 'value', 128)
-      if (!kind || (kind === 'Country' && !/^[a-z]{2}$/i.test(value))) throw new HttpError(400, 'Choose a rule type and a valid match value.')
+      if (!kind || (kind === 'Country' && !/^[a-z]{2}$/i.test(value)) ||
+          (kind === 'IPv4 range' && !ipv4Range(value)) || (kind === 'Network ASN' && !/^(?:AS)?[1-9]\d{0,9}$/i.test(value))) {
+        throw new HttpError(400, 'Choose a valid match value, such as 192.0.2.0/24 for a range or AS64500 for a network.')
+      }
       const rule = append(state.rules, {
-        appId: app.id, kind, value: kind === 'Country' ? value.toUpperCase() : value,
+        appId: app.id, kind, value: kind === 'Network ASN' ? value.replace(/^AS/i, '') : kind === 'Country' ? value.toUpperCase() : value,
         action: cnst(payload.decision, ['Allow', 'Block'], 'Block'), reason: short(payload.reason, 200), enabled: true,
       }, 'rule')
       if (payload.terminate && rule.action === 'Block') {
-        for (const session of state.sessions) if (session.appId === app.id && ruleMatches(rule, session)) session.endedAt = now
+        for (const session of state.sessions) {
+          if (session.appId === app.id && ruleMatches(rule, session) && isBlocked(state.rules, app.id, session)) session.endedAt = now
+        }
       }
       audit('Access rule added', app.id, rule.kind + ' ' + rule.action.toLowerCase())
       return {}
@@ -275,6 +281,32 @@ export function platformAction(data, payload, access, addEvent) {
       audit('Application secret rotated', app.id, app.name)
       return { secret: payload.secret }
     }
+    case 'app-messages': {
+      const app = getRecord(data.applications, id, 'Application')
+      authorize(access, app.id, 'apps')
+      app.messages = Object.fromEntries(messageCodes.map(code => {
+        const template = short(payload[code], 240)
+        if ([...template.matchAll(/\{([^{}]+)\}/g)].some(match => !['app', 'device', 'version'].includes(match[1]))) {
+          throw new HttpError(400, 'Use only {app}, {device}, or {version} as message variables.')
+        }
+        return [code, template]
+      }))
+      audit('Application messages updated', app.id, app.name)
+      return {}
+    }
+    case 'app-delete': {
+      const app = getRecord(data.applications, id, 'Application')
+      if (payload.confirm !== app.name) throw new HttpError(400, 'Type the application name to confirm.')
+      const resources = ['customers', 'prices', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'addons',
+        'entitlements', 'credentials', 'threads', 'stores', 'orders', 'webhooks', 'reviews', 'bots']
+      if (data.licenses.some(key => key.appId === id) || resources.some(name => state[name].some(item => item.appId === id))) {
+        throw new HttpError(409, 'This app has linked records. Disable it in General to retain its history.')
+      }
+      data.applications = data.applications.filter(item => item.id !== id)
+      for (const member of state.members) member.apps = member.apps.filter(appId => appId !== id)
+      audit('Application deleted', app.id, app.name)
+      return {}
+    }
     case 'app-revoke': {
       const app = getRecord(data.applications, id, 'Application')
       if (payload.confirm !== app.name) throw new HttpError(400, 'Type the application name to confirm.')
@@ -298,10 +330,15 @@ export function platformAction(data, payload, access, addEvent) {
         }, 'release')
       } else if (action === 'content-save') {
         const name = text(payload, 'name', 80)
-        const value = text(payload, 'value', 4000)
         const kind = cnst(payload.kind, ['Text', 'Slide'], 'Text')
+        const value = kind === 'Text' ? text(payload, 'value', 4000) : short(payload.value, 4000)
         const existing = state.content.find(item => item.appId === app.id && item.name === name && item.kind === kind)
         const changes = { appId: app.id, name, kind, value, enabled: payload.enabled !== false, onSignIn: !!payload.onSignIn }
+        if (kind === 'Slide') Object.assign(changes, {
+          title: short(payload.title, 120) || name,
+          image: httpsLink(payload.image), link: httpsLink(payload.link),
+          position: integer(payload.position ?? 0, 0, 1000, 'Slide position'),
+        })
         if (existing) Object.assign(existing, changes)
         else append(state.content, changes, 'content')
       } else {
@@ -312,6 +349,20 @@ export function platformAction(data, payload, access, addEvent) {
       audit('Application content saved', app.id, app.name)
       return {}
     }
+    case 'content-override': {
+      const content = getRecord(state.content, id, 'Remote content')
+      authorize(access, content.appId, 'content')
+      const reference = short(payload.license, 128)
+      const matches = data.licenses.filter(key => key.appId === content.appId && (key.id === reference || key.id.slice(0, 8) === reference))
+      if (matches.length !== 1 || content.kind !== 'Text') throw new HttpError(404, 'Choose a remote text and use an exact license support ID.')
+      const license = matches[0]
+      license.contentOverrides ||= {}
+      const value = short(payload.value, 4000)
+      if (value) license.contentOverrides[content.id] = value
+      else delete license.contentOverrides[content.id]
+      audit('License text override updated', content.appId, content.name, license.id)
+      return {}
+    }
     case 'release-status': {
       const release = getRecord(state.releases, id, 'Release')
       authorize(access, release.appId, 'releases')
@@ -320,6 +371,21 @@ export function platformAction(data, payload, access, addEvent) {
       release.status = payload.status
       if (payload.status === 'Published') release.publishedAt = now
       audit('Release ' + payload.status.toLowerCase(), release.appId, release.version)
+      return {}
+    }
+    case 'file-save': {
+      const app = getRecord(data.applications, payload.appId, 'Application')
+      authorize(access, app.id, 'content')
+      append(state.files, { appId: app.id, name: text(payload, 'name', 80), marked: !!payload.marked, enabled: false, downloads: 0 }, 'protected file')
+      audit('Protected file added', app.id, app.name)
+      return {}
+    }
+    case 'file-toggle': {
+      const file = getRecord(state.files, id, 'Protected file')
+      authorize(access, file.appId, 'content')
+      if (!file.storageKey) throw new HttpError(409, 'Upload the file first.')
+      file.enabled = !file.enabled
+      audit(file.enabled ? 'Protected file enabled' : 'Protected file disabled', file.appId, file.name)
       return {}
     }
     case 'credential-create': {
@@ -341,6 +407,8 @@ export function platformAction(data, payload, access, addEvent) {
       if (!/^[A-Z]{3}$/.test(currency)) throw new HttpError(400, 'Enter a three-letter currency code.')
       append(state.stores, {
         appId: app.id, name: text(payload, 'name', 100), product: text(payload, 'product', 100),
+        provider: payload.provider || 'Custom', providerAccount: short(payload.providerAccount, 100), variant: short(payload.variant, 100),
+        signingVault: payload.signingVault, apiVault: payload.apiVault, refundVault: payload.refundVault, canReconcile: !!payload.apiVault,
         publicKey: payload.publicKey, enabled: true, currency,
         amountMinor: integer(payload.amountMinor, 1, 100_000_000, 'Price in minor units'),
         days: integer(payload.days, 0, 3650, 'Days'), limit: integer(payload.limit, 1, 100, 'Device limit'),
@@ -352,6 +420,20 @@ export function platformAction(data, payload, access, addEvent) {
       const store = getRecord(state.stores, id, 'Store')
       store.enabled = !store.enabled
       audit(store.enabled ? 'Store enabled' : 'Store disabled', store.appId, store.name)
+      return {}
+    }
+    case 'order-reveal': {
+      const order = getRecord(state.orders, id, 'Order')
+      if (order.status !== 'Issued') throw new HttpError(409, 'This order has no deliverable keys.')
+      audit('Order keys viewed', order.appId, order.orderId)
+      return { keys: order.issuedKeys }
+    }
+    case 'order-delivered': {
+      const order = getRecord(state.orders, id, 'Order')
+      if (order.status !== 'Issued' || order.delivery !== 'Manual') throw new HttpError(409, 'This order is not awaiting staff delivery.')
+      order.delivery = 'Delivered by staff'
+      order.deliveredAt = now
+      audit('Order delivery confirmed', order.appId, order.orderId)
       return {}
     }
     case 'credential-revoke': {
@@ -373,9 +455,52 @@ export function platformAction(data, payload, access, addEvent) {
   }
 }
 
+export function appMessage(app, code, fallback, context = {}) {
+  const values = { app: app?.name || '', device: context.deviceId || '', version: context.version || '' }
+  return (app?.messages?.[code] || fallback).replace(/\{(app|device|version)\}/g, (_, name) => values[name])
+}
+
 function ruleMatches(rule, context) {
-  const value = { Device: context.deviceId, IP: context.ip, Country: context.country }[rule.kind]
+  if (rule.kind === 'IPv4 range') {
+    const range = ipv4Range(rule.value)
+    const address = ipv4(context.ip)
+    return !!range && address !== null && Math.floor(address / range.size) === Math.floor(range.address / range.size)
+  }
+  const value = { Device: context.deviceId, IP: context.ip, 'Network ASN': context.asn, Country: context.country }[rule.kind]
   return value === rule.value
+}
+
+function ipv4(value = '') {
+  const parts = value.split('.')
+  if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null
+  return parts.reduce((address, part) => address * 256 + Number(part), 0)
+}
+
+function ipv4Range(value) {
+  const [host, prefix, ...rest] = value.split('/')
+  const address = ipv4(host)
+  if (rest.length || address === null || !/^\d{1,2}$/.test(prefix || '') || Number(prefix) > 32) return null
+  return { address, size: 2 ** (32 - Number(prefix)) }
+}
+
+function isBlocked(rules, appId, context) {
+  const matched = rules.filter(rule => rule.enabled && rule.appId === appId && ruleMatches(rule, context))
+  return !matched.some(rule => rule.action === 'Allow') && matched.some(rule => rule.action === 'Block')
+}
+
+function httpsLink(value) {
+  const link = short(value, 512)
+  if (!link) return ''
+  let url
+  try { url = new URL(link) } catch { throw new HttpError(400, 'Enter a valid HTTPS URL.') }
+  if (url.protocol !== 'https:' || url.username || url.password) throw new HttpError(400, 'Enter a valid HTTPS URL.')
+  return url.href
+}
+
+export function clientContent(data, appId, license, signIn = false) {
+  return data.platform.content.filter(item => item.appId === appId && item.enabled && (!signIn || item.onSignIn))
+    .sort((first, second) => (first.position || 0) - (second.position || 0))
+    .map(item => ({ ...item, value: license.contentOverrides?.[item.id] ?? item.value }))
 }
 
 function compareVersion(a, b) {
@@ -397,6 +522,7 @@ export function contextFor(request, payload) {
   return {
     deviceId: short(payload.deviceId, 128),
     ip: short(request.headers.get('CF-Connecting-IP'), 64),
+    asn: Number.isSafeInteger(request.cf?.asn) ? String(request.cf.asn) : '',
     country: short(request.cf?.country, 2).toUpperCase(),
   }
 }
@@ -407,11 +533,10 @@ export function applyPolicy(data, app, context, version, { allowUpdate = false }
     && release.status === 'Published' && release.channel === 'Stable' && inRollout(release, context.deviceId))
   const minimum = enforced.reduce((current, release) => !current || compareVersion(release.version, current) > 0 ? release.version : current, app.minimum)
   if (!allowUpdate && minimum && (!/^\d{1,5}(\.\d{1,5}){0,3}$/.test(version || '') || compareVersion(version, minimum) < 0)) {
-    throw new HttpError(403, 'Update required. Minimum version is ' + minimum + '.')
+    throw new HttpError(403, appMessage(app, 'version', 'Update required. Minimum version is ' + minimum + '.', { ...context, version: minimum }))
   }
-  const matched = rows(data).rules.filter(rule => rule.enabled && rule.appId === app.id && ruleMatches(rule, context))
-  if (!matched.some(rule => rule.action === 'Allow') && matched.some(rule => rule.action === 'Block')) {
-    throw new HttpError(403, 'A workspace access rule blocked the request.')
+  if (isBlocked(rows(data).rules, app.id, context)) {
+    throw new HttpError(403, appMessage(app, 'blocked', 'A workspace access rule blocked the request.', context))
   }
 }
 
@@ -449,12 +574,12 @@ export async function portalCredentials(data, kind, payload) {
   return account
 }
 
-export function startPortalSession(data, kind, account, tokenHash) {
+export function startPortalSession(data, kind, account, tokenHash, details = {}) {
   const state = rows(data)
   const current = getRecord(kind === 'customer' ? state.customers : state.resellers, account.id)
   if (!current.enabled || !equal(current.passwordHash, account.passwordHash)) throw new HttpError(401, 'Sign in again.')
   state.portalSessions = state.portalSessions.filter(session => session.expiresAt > Date.now())
-  append(state.portalSessions, { kind, accountId: current.id, tokenHash, expiresAt: Date.now() + PORTAL_TTL }, 'portal session')
+  append(state.portalSessions, { kind, accountId: current.id, tokenHash, expiresAt: Date.now() + PORTAL_TTL, ...details }, 'portal session')
 }
 
 export function registerCustomer(data, payload, ipHash, manage, addEvent) {
@@ -489,7 +614,7 @@ export function portalView(data, kind, account) {
   const s = rows(data)
   if (kind === 'reseller') {
     return {
-      account: safeRecord(account),
+      account: { ...safeRecord(account), twoFactor: !!account.totpSecret },
       prices: s.prices.filter(price => data.applications.some(app => app.id === price.appId && !app.disabled)),
       apps: data.applications.map(app => ({ id: app.id, name: app.name })),
       ledger: s.ledger.filter(item => item.accountId === account.id).map(({ actor, ...item }) => item),
@@ -500,7 +625,7 @@ export function portalView(data, kind, account) {
   const licenses = data.licenses.filter(item => item.customerId === account.id)
   const eligible = licenses.some(item => statusOf(item) === 'Active')
   return {
-    account: safeRecord(account),
+    account: { ...safeRecord(account), twoFactor: !!account.totpSecret },
     app: { name: app.name, portalWelcome: app.portalWelcome, deviceMoves: app.deviceMoves },
     licenses: licenses.map(({ id, key, expiresAt, devices, ...rest }) => ({
       id, key: mask(key), expiresAt, devices: devices.map(({ id: deviceId, last }) => ({ id: deviceId, last })),
@@ -513,6 +638,7 @@ export function portalView(data, kind, account) {
       expiresAt: item.expiresAt, active: !item.expiresAt || item.expiresAt > Date.now(),
     })),
     releases: eligible ? s.releases.filter(item => item.appId === app.id && item.status === 'Published' && inRollout(item, account.id)).map(safeRecord) : [],
+    files: eligible ? s.files.filter(item => item.appId === app.id && item.enabled).map(safeRecord) : [],
   }
 }
 
@@ -607,12 +733,20 @@ export function acceptOrder(data, store, event, manage, addEvent) {
   const orders = rows(data).orders
   const existing = orders.find(item => item.storeId === store.id && item.orderId === orderId)
   if (event.type === 'refund') {
-    if (!existing) throw new HttpError(409, 'Paid event has not been recorded.')
-    if (existing.status === 'Refunded') return { duplicate: true, status: existing.status }
+    const matched = orders.filter(item => item.storeId === store.id && (item.orderId === orderId || item.parentId === event.parentId))
+    if (!matched.length) throw new HttpError(409, 'Paid event has not been recorded.')
+    if (matched.every(item => item.status === 'Refunded')) return { duplicate: true, status: 'Refunded' }
     if (orders.some(item => item.storeId === store.id && (item.eventId === eventId || item.refundEventId === eventId))) throw new HttpError(409, 'Event ID already used.')
-    existing.status = 'Refunded'
-    existing.refundEventId = eventId
-    for (const key of data.licenses) if (existing.issuedKeys.includes(key.key)) key.banned = true
+    const revoked = new Set()
+    for (const item of matched) {
+      item.status = 'Refunded'
+      item.refundEventId = eventId
+      for (const key of item.issuedKeys) revoked.add(key)
+    }
+    for (const key of data.licenses) if (revoked.has(key.key)) {
+      key.banned = true
+      for (const session of rows(data).sessions) if (session.licenseId === key.id) session.endedAt = Date.now()
+    }
     addEvent(data, 'Store refund received', app.id, orderId, Date.now())
     return { status: 'Refunded' }
   }
@@ -624,7 +758,10 @@ export function acceptOrder(data, store, event, manage, addEvent) {
   if (event.amountMinor !== quantity * store.amountMinor) throw new HttpError(400, 'The paid amount does not match the configured price.')
   const result = manage(data, { action: 'generate', appId: app.id, count: quantity, days: store.days, limit: store.limit, note: 'Store order ' + orderId }, 'Signed store')
   if (result.keys.length !== quantity) throw new HttpError(409, 'Try the event again.')
-  append(orders, { appId: app.id, storeId: store.id, eventId, orderId, quantity, status: 'Issued', issuedKeys: result.keys }, 'order ledger')
+  append(orders, {
+    appId: app.id, storeId: store.id, eventId, orderId, parentId: short(event.parentId, 100) || orderId,
+    quantity, status: 'Issued', issuedKeys: result.keys, delivery: event.delivery || 'API', buyer: short(event.buyer, 254),
+  }, 'order ledger')
   addEvent(data, 'Store order issued', app.id, orderId, Date.now())
   return { status: 'Issued', keys: result.keys }
 }

@@ -42,6 +42,36 @@ export function equal(a, b) {
   return difference === 0
 }
 
+export async function readBody(request, max = 180_000) {
+  const reader = request.body?.getReader()
+  if (!reader) throw new HttpError(400, 'Send a JSON object.')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let text = ''
+  let length = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      length += value.byteLength
+      if (length > max) throw new HttpError(413, 'Request is too large.')
+      text += decoder.decode(value, { stream: true })
+    }
+    return text + decoder.decode()
+  } catch (error) {
+    await reader.cancel().catch(() => {})
+    if (error instanceof HttpError) throw error
+    throw new HttpError(400, 'The body must be valid UTF-8.')
+  }
+}
+
+export function parseObject(text) {
+  try {
+    const value = JSON.parse(text)
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch {}
+  throw new HttpError(400, 'Send a JSON object.')
+}
+
 export async function rateLimit(db, request, scope, limit) {
   const identity = request.headers.get('CF-Connecting-IP') || 'local'
   const id = await digest(scope + ':' + identity)
