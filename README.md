@@ -51,11 +51,19 @@ The text face retains the [SIL Open Font License](public/geist-license.txt).
    | `LICENSIFY_OWNER_PASSWORD_HASH` | Generated salt and password hash, including the colon |
    | `CONSOLE_VAULT_KEY` | Generated vault key. Keep it stable across deployments |
 
-4. Open the production URL and sign in with the generated owner password.
-   Customers and resellers use their own portal accounts. Team sign-in and
-   Sites MCP require the Sites deployment. A new Postgres database starts
-   empty. Existing Sites licenses, customers, and files require a separate
-   migration.
+4. Open `/admin` on the production URL and sign in with the generated owner
+   password. The public home page links to `/signup` and `/login` for
+   workspace accounts. Each account has a separate dashboard, licenses,
+   customers, and API base under `/api/w/<workspace-id>`. The global owner
+   password and existing owner data stay under `/admin`.
+
+The first workspace account request provisions the account and session
+tables using the configured database connection. New accounts use email
+and password. Email verification and password reset are currently unavailable.
+Customer and reseller portals use separate credentials. Team sign-in and
+Sites MCP require the Sites deployment. A new Postgres database starts
+empty. Existing Sites licenses, customers, and files require a separate
+migration.
 
 For private releases, protected files, and support attachments, configure
 a private [Cloudflare R2 bucket](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/)

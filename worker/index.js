@@ -34,7 +34,8 @@ function addEvent(data, type, appId, detail, time, licenseId = null, actor = nul
 }
 
 async function readWorkspace(db, id) {
-  const row = await db.prepare('SELECT revision, data FROM workspaces WHERE id = ?').bind(id).first()
+  const key = db.workspaceKey ? db.workspaceKey(id) : id
+  const row = await db.prepare('SELECT revision, data FROM workspaces WHERE id = ?').bind(key).first()
   if (row) return { revision: row.revision, data: prepareWorkspace(JSON.parse(row.data)) }
   const data = prepareWorkspace(id === 'sample' ? sampleWorkspace() : emptyWorkspace())
   if (id === 'sample') {
@@ -54,6 +55,7 @@ async function readWorkspace(db, id) {
 }
 
 async function updateWorkspace(db, id, edit) {
+  const key = db.workspaceKey ? db.workspaceKey(id) : id
   for (let tries = 0; tries < 8; tries++) {
     const { revision, data } = await readWorkspace(db, id)
     const result = edit(data)
@@ -61,7 +63,7 @@ async function updateWorkspace(db, id, edit) {
     if (serialized.length > 1_600_000) throw new HttpError(409, 'This workspace has reached its storage limit.')
     const update = await db.prepare(
       'INSERT INTO workspaces (id, revision, data) VALUES (?, 1, ?) ON CONFLICT(id) DO UPDATE SET revision = workspaces.revision + 1, data = excluded.data WHERE workspaces.revision = ?'
-    ).bind(id, serialized, revision).run()
+    ).bind(key, serialized, revision).run()
     if (update.meta.changes === 1) return { data, result }
   }
   throw new HttpError(409, 'Workspace changed during this request. Please retry.')
@@ -366,8 +368,8 @@ async function mcpRoute(request, env) {
   }
 }
 
-const portalCookie = (kind, value, age) => ({
-  'Set-Cookie': 'lc_' + kind + '=' + value + '; Path=/api/portal/' + kind + '; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age,
+const portalCookie = (env, kind, value, age) => ({
+  'Set-Cookie': 'lc_' + kind + '=' + value + '; Path=' + (env.API_PREFIX || '/api') + '/portal/' + kind + '; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age,
 })
 
 function requestToken(request) {
@@ -506,7 +508,7 @@ async function portalRoute(request, env, url, kind, operation) {
         country: short(request.cf?.country, 2),
       })
     })
-    return json({ signedIn: true }, 200, portalCookie(kind, token, 28800))
+    return json({ signedIn: true }, 200, portalCookie(env, kind, token, 28800))
   }
   const token = request.headers.get('Cookie')?.split(/;\s*/).find(cookie => cookie.startsWith('lc_' + kind + '='))?.split('=')[1]
   if (!token || !/^[a-f0-9]{64}$/.test(token)) throw new HttpError(401, 'Sign in to the portal.')
@@ -526,7 +528,7 @@ async function portalRoute(request, env, url, kind, operation) {
     await updateWorkspace(env.DB, 'live', data => {
       data.platform.portalSessions = data.platform.portalSessions.filter(session => session.tokenHash !== tokenHash)
     })
-    return json({ signedIn: false }, 200, portalCookie(kind, '', 0))
+    return json({ signedIn: false }, 200, portalCookie(env, kind, '', 0))
   }
   if (operation === 'view' && method === 'GET') {
     const { data } = await readWorkspace(env.DB, 'live')
@@ -559,7 +561,7 @@ async function portalRoute(request, env, url, kind, operation) {
       if (security) return securityAction(current, kind, account, tokenHash, payload.action, payload, proof)
       return portalAction(current, kind, account, payload, manage, addEvent)
     })
-    if (payload.action === 'account-delete') return json({ view: null, result }, 200, portalCookie(kind, '', 0))
+    if (payload.action === 'account-delete') return json({ view: null, result }, 200, portalCookie(env, kind, '', 0))
     const account = portalAccount(data, kind, tokenHash)
     return json({ view: { ...portalView(data, kind, account), browsers: portalSessionSummary(data, account, kind, tokenHash) }, result })
   }

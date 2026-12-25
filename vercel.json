@@ -3,5 +3,11 @@
   "framework": null,
   "buildCommand": "npm run build",
   "outputDirectory": "frontend",
-  "rewrites": [{ "source": "/api/:route*", "destination": "/api/gateway?__licensify_route=:route*" }]
+  "rewrites": [
+    { "source": "/api/:route*", "destination": "/api/gateway?__licensify_route=:route*" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/signup", "destination": "/index.html" },
+    { "source": "/w/:workspace", "destination": "/index.html" }
+  ]
 }

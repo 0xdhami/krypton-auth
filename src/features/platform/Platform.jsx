@@ -1,3 +1,4 @@
+import { apiPath, portalPath } from '../../lib/routes'
 import { useState, useEffect } from 'react'
 import { Card } from '../../upstream/card'
 import { DAY, statusOf } from '../../model'
@@ -195,7 +196,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
     setStoreNotice('')
     setReconciling(true)
     try {
-      const response = await fetch('/api/orders/' + id + '/reconcile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      const response = await fetch(apiPath('/orders/') + id + '/reconcile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error)
       setStoreNotice(result.refunded ? 'Refund recorded. The order’s keys are revoked.' : 'The provider has no full refund for this order.')
@@ -293,6 +294,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
   } else if (page === 'settings') {
     body = <Card className="panel">{header('Application settings', 'Set version requirements and customer portal behavior.', <select className="control" aria-label="Application" value={activeApp?.id || ''} onChange={event => { setAppId(event.target.value); setConfirm(''); setOneTime('') }}><option value="" disabled>Choose application</option>{apps.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>)}
       {activeApp ? <>
+        {workspace === 'live' && <div className="filters"><a className="btn btn-outline" href={portalPath('customer', activeApp.id)}>Open customer portal</a></div>}
         {writer && <RecordForm key={activeApp.id} title="General" row={activeApp} fields={[
           field('version', 'Current version'), field('minimum', 'Minimum version'), field('seller', 'Seller name'), field('keyPattern', 'App key pattern (24+ # placeholders)'),
           field('cooldownHours', 'Device move cooldown (hours)', 'number', { min: 0, initial: 24 }), field('disabled', 'Disable application sign-ins', 'checkbox'),
@@ -320,7 +322,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
       setUploading(true)
       setLocalError('')
       try {
-        const response = await fetch('/api/releases/' + release.id + '/upload?size=' + file.size, { method: 'PUT', headers: { 'Content-Type': 'application/zip' }, body: file })
+        const response = await fetch(apiPath('/releases/') + release.id + '/upload?size=' + file.size, { method: 'PUT', headers: { 'Content-Type': 'application/zip' }, body: file })
         if (!response.ok) throw new Error((await response.json()).error)
         reload()
       } catch (error) { setLocalError(error.message) }
@@ -339,7 +341,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
       {section('Protected files', 'Active licenses can download enabled files. Traceable delivery wraps the original file in a ZIP with a unique reference.', p.files,
         [['Name', 'name'], ['Application', appName], ['Access', enabled], ['Delivery', row => row.marked ? 'Traceable ZIP' : 'Original file'],
           ['Downloads', 'downloads'], ['Manage', row => writer && <div className="actions">
-            {workspace === 'live' && <FilePicker label={row.fileSize ? 'Replace file' : 'Upload file'} busy={uploading} onSelect={file => uploadFile('/api/files/' + row.id + '/upload', file)} />}
+            {workspace === 'live' && <FilePicker label={row.fileSize ? 'Replace file' : 'Upload file'} busy={uploading} onSelect={file => uploadFile(apiPath('/files/') + row.id + '/upload', file)} />}
             {menu(row.enabled ? 'Disable' : 'Enable', () => save('file-toggle', { id: row.id }), !row.fileSize)}
           </div>]],
         { label: 'Add file', action: 'file-save', fields: [applicationField, field('name', 'Name', 'text', { required: true }), field('marked', 'Traceable delivery', 'checkbox')] })}
@@ -363,7 +365,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
     body = <div className="page-content">
       {section('Store connections', 'Map signed provider events to an application and an exact unit price.', p.stores,
         [['Store', 'name'], ['Provider', row => row.provider || 'Custom'], ['Application', appName], ['Product', 'product'], ['Charge', row => row.amountMinor + ' ' + row.currency + ' minor units'], ['Enabled', enabled],
-          ['Events endpoint', row => <code>{location.origin + '/api/stores/' + row.id + '/events'}</code>],
+          ['Events endpoint', row => <code>{location.origin + apiPath('/stores/') + row.id + '/events'}</code>],
           ['Manage', row => menu(row.enabled ? 'Pause' : 'Enable', () => save('store-toggle', { id: row.id }))]],
         { label: 'Store connection', form: () => <StoreForm apps={apps} busy={busy} close={() => setEditing(undefined)} submit={values => save('store-save', values)} /> })}
       {storeNotice && <p className="portal-notice" role="status">{storeNotice}</p>}
@@ -380,7 +382,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
     body = <div className="page-content">
       {section('Telegram and Discord', 'Limit each bot to one application and explicitly allow staff accounts or roles.', p.bots,
         [['Bot', 'name'], ['Application', appName], ['Provider', 'provider'], ['Connection', row => badge(row.enabled ? row.registered || row.lastSeen ? 'Connected' : 'Awaiting setup' : 'Disabled')],
-          ['Callback', row => <code>{location.origin + '/api/bots/' + row.id + '/updates'}</code>],
+          ['Callback', row => <code>{location.origin + apiPath('/bots/') + row.id + '/updates'}</code>],
           ['Manage', row => <div className="actions">
             {menu('Register', () => save('bot-register', { id: row.id }), !row.enabled || workspace !== 'live')}
             {menu('Check status', () => save('bot-status', { id: row.id }), workspace !== 'live')}
@@ -404,7 +406,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
     </div>
   } else if (page === 'support') {
     const current = (p.threads || []).find(item => item.id === thread)
-    const path = '/api/support/' + thread
+    const path = apiPath('/support/') + thread
     body = <div className="page-content">
       {section('Support inbox', 'Customers start conversations from their portal.', p.threads,
         [['Conversation', 'subject'], ['Application', appName], ['Messages', row => row.messages.length], ['Manage', row => menu('Open', () => setThread(row.id))]])}
@@ -420,7 +422,7 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
         [['Name', 'name'], ['Application', appName], ['Access', enabled], ['Manage', row => row.enabled && menu('Revoke', () => save('credential-revoke', { id: row.id }))]],
         { label: 'New credential', action: 'credential-create', fields: [applicationField, field('name', 'Name', 'text', { required: true })] })}
       <Card className="panel platform-form"><h3>Available resources</h3><p className="muted">Send a bearer credential to the application-scoped read endpoints. Rate limit: 120 requests per minute.</p>
-        <pre className="code-block">{['applications', 'licenses', 'customers', 'sessions', 'activity'].map(item => 'GET /api/developer/' + item).join('\n')}</pre></Card>
+        <pre className="code-block">{['applications', 'licenses', 'customers', 'sessions', 'activity'].map(item => 'GET ' + apiPath('/developer/' + item)).join('\n')}</pre></Card>
     </div>
   } else if (page === 'mcp') {
     body = <div className="page-content">
@@ -445,7 +447,7 @@ export function SdkExamples({ applications, copy }) {
   const [language, setLanguage] = useState('Node.js')
   const [app, setApp] = useState('')
   const appId = app || applications[0]?.id || 'APP_ID'
-  const endpoint = location.origin + '/api/v1/'
+  const endpoint = location.origin + apiPath('/v1/')
   const generators = {
     'Node.js': () => [
       `const base = ${JSON.stringify(endpoint)};`,
@@ -510,7 +512,7 @@ export function SdkExamples({ applications, copy }) {
 }
 
 async function portalRequest(kind, operation, payload, signal) {
-  const response = await fetch('/api/portal/' + kind + '/' + operation, {
+  const response = await fetch(apiPath('/portal/') + kind + '/' + operation, {
     method: payload ? 'POST' : 'GET', body: payload ? JSON.stringify(payload) : undefined,
     headers: payload ? { 'Content-Type': 'application/json' } : undefined, signal,
   })
@@ -605,7 +607,7 @@ export function Portal({ kind, initialApp }) {
     setError('')
     setNotice('')
     try {
-      await sendFile('/api/portal/customer/support/' + thread.id, file)
+      await sendFile(apiPath('/portal/customer/support/') + thread.id, file)
       setView(await portalRequest(kind, 'view'))
       setNotice('Image attached.')
     } catch (failure) { setError(failure.message) }
@@ -635,16 +637,16 @@ export function Portal({ kind, initialApp }) {
             ['Devices', row => <div className="actions">{row.devices.map(device => <Action key={device.id} disabled={busy} onClick={() => act('device-reset', { id: row.id, deviceId: device.id })}>Move {device.id}</Action>)}</div>],
           ]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Device reset requests</h2></div><Table rows={view.resets} columns={[['Device', 'deviceId'], ['Status', row => badge(row.status)], ['Requested', row => date(row.createdAt)]]} /></Card>
-          <Card className="panel"><div className="panel-heading"><h2>Available releases</h2></div><Table rows={view.releases.filter(row => row.fileSize)} columns={[['Version', 'version'], ['Channel', 'channel'], ['Download', row => <a className="btn btn-outline" href={'/api/portal/customer/download/' + row.id}>Download ZIP</a>]]} /></Card>
+          <Card className="panel"><div className="panel-heading"><h2>Available releases</h2></div><Table rows={view.releases.filter(row => row.fileSize)} columns={[['Version', 'version'], ['Channel', 'channel'], ['Download', row => <a className="btn btn-outline" href={apiPath('/portal/customer/download/') + row.id}>Download ZIP</a>]]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Protected files</h2></div><Table rows={view.files || []} columns={[
-            ['File', 'name'], ['Download', row => <a className="btn btn-outline" href={'/api/portal/customer/file/' + row.id}>{row.marked ? 'Download ZIP' : 'Download file'}</a>],
+            ['File', 'name'], ['Download', row => <a className="btn btn-outline" href={apiPath('/portal/customer/file/') + row.id}>{row.marked ? 'Download ZIP' : 'Download file'}</a>],
           ]} /></Card>
           <Card className="panel"><RecordForm title="Redeem an add-on" label="Redeem" fields={[field('key', 'Add-on key', 'text', { required: true })]} saving={busy} submit={values => act('redeem-addon', values)} />
             <Table rows={view.entitlements || []} columns={[['Add-on', 'name'], ['Access', row => badge(row.active ? 'Enabled' : 'Expired')], ['Expiry', row => row.expiresAt ? date(row.expiresAt) : 'Permanent']]} />
           </Card>
           <Card className="panel"><RecordForm title="Contact support" label="Send" fields={[field('subject', 'Subject', 'text', { required: true }), field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', values)} /></Card>
           {view.threads.map(thread => <Card className="panel" key={thread.id}><div className="panel-heading"><h2>{thread.subject}</h2></div>
-            <ThreadMessages thread={thread} path={'/api/portal/customer/support/' + thread.id} />
+            <ThreadMessages thread={thread} path={apiPath('/portal/customer/support/') + thread.id} />
             <RecordForm key={thread.messages.length} title="Reply" label="Send" fields={[field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', { ...values, id: thread.id })} />
             <FilePicker label="Attach image" accept="image/png,image/jpeg" busy={busy} onSelect={file => attach(thread, file)} />
           </Card>)}

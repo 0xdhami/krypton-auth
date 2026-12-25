@@ -76,6 +76,7 @@ async function telegram(env, bot, method, payload = {}) {
 }
 
 export async function synchronizeBot(env, bot, origin, operation) {
+  const callback = origin + (env.API_PREFIX || '/api') + '/bots/' + bot.id + '/updates'
   if (bot.provider === 'Telegram') {
     if (operation === 'disconnect') {
       await telegram(env, bot, 'deleteWebhook')
@@ -83,11 +84,11 @@ export async function synchronizeBot(env, bot, origin, operation) {
     }
     if (operation === 'status') {
       const info = await telegram(env, bot, 'getWebhookInfo')
-      return { registered: info.url === origin + '/api/bots/' + bot.id + '/updates' }
+      return { registered: info.url === callback }
     }
     const account = await telegram(env, bot, 'getMe')
     await telegram(env, bot, 'setWebhook', {
-      url: origin + '/api/bots/' + bot.id + '/updates', secret_token: await unseal(env, bot.sealedBotSecret),
+      url: callback, secret_token: await unseal(env, bot.sealedBotSecret),
       allowed_updates: ['message'], drop_pending_updates: false,
     })
     await telegram(env, bot, 'setMyCommands', { commands })

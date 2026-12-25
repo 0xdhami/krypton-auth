@@ -72,8 +72,7 @@ export function parseObject(text) {
   throw new HttpError(400, 'Send a JSON object.')
 }
 
-export async function rateLimit(db, request, scope, limit) {
-  const identity = request.headers.get('CF-Connecting-IP') || 'local'
+export async function rateLimit(db, request, scope, limit, identity = request.headers.get('CF-Connecting-IP') || 'local') {
   const id = await digest(scope + ':' + identity)
   const window = Math.floor(Date.now() / 60_000)
   const result = await db.prepare(

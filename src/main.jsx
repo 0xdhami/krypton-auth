@@ -9,6 +9,8 @@ import {
 import { Card } from './upstream/card'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
 import { PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
+import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
+import { apiPath, portalPath, tenantId } from './lib/routes'
 import './style.css'
 
 const navigation = [
@@ -52,7 +54,7 @@ const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric'
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const today = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime() }
-const getPage = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
+const getPage = () => Object.hasOwn(pages, location.hash.slice(1)) && (!tenantId || !['team', 'mcp'].includes(location.hash.slice(1))) ? location.hash.slice(1) : 'overview'
 const appFor = (data, id) => data.applications.find(app => app.id === id)
 const dateOr = (value, fallback = '—') => value ? date.format(value) : fallback
 
@@ -220,7 +222,7 @@ function RecentLicenses({ data, open, filter }) {
 
 function activationExample(appId = 'YOUR_APP_ID') {
   return [
-    'curl ' + location.origin + '/api/activate \\',
+    'curl ' + location.origin + apiPath('/activate') + ' \\',
     "  -H 'Content-Type: application/json' \\",
     '  -H "OAI-Sites-Authorization: Bearer $SITES_SERVICE_TOKEN" \\',
     "  -d '" + JSON.stringify({ appId, key: 'YOUR_LICENSE_KEY', deviceId: 'YOUR_DEVICE_ID' }) + "'",
@@ -253,7 +255,7 @@ function SetupGuide({ data, go, issue, copy, workspace }) {
               <button onClick={() => action()}><span className="step-icon"><Icon size={21} /></span><span><strong>{title}</strong><small>{description}</small></span></button>
             </li>)}</ol>
             <section className="request-preview" aria-label="Activation request">
-              <div className="request-heading"><span className="panel-title-icon"><CodeXml size={20} /></span><div><h3>First activation</h3><p>POST /api/activate</p></div><IconButton icon={Copy} label="Copy activation example" onClick={() => copy(request)} /></div>
+              <div className="request-heading"><span className="panel-title-icon"><CodeXml size={20} /></span><div><h3>First activation</h3><p>POST {apiPath('/activate')}</p></div><IconButton icon={Copy} label="Copy activation example" onClick={() => copy(request)} /></div>
                 <pre tabIndex={0}>{'{\n  "appId": "YOUR_APP_ID",\n  "key": "LICENSE_KEY",\n  "deviceId": "DEVICE_ID"\n}'}</pre>
               <div className="request-status"><span><ShieldCheck size={20} />Device binding</span><strong>Enabled</strong></div>
             </section>
@@ -410,14 +412,14 @@ function Integration({ applications, copy }) {
   const snippet = activationExample(id)
   return <div className="page-content"><div className="integration-grid">
     <Card className="integration-card"><h2>Activate a device</h2>
-      <p>Call <code>POST /api/activate</code> when the customer enters a key. Timed licenses start on first activation and the device counts toward the license limit.</p>
+      <p>Call <code>POST {apiPath('/activate')}</code> when the customer enters a key. Timed licenses start on first activation and the device counts toward the license limit.</p>
       <Field label="Application"><select className="control" value={id} onChange={event => setSelected(event.target.value)}>
         {!applications.length && <option value="YOUR_APP_ID">Create a live application to get its ID</option>}
         {applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
       </select></Field>
       <div className="code-block"><pre>{snippet}</pre></div><div><Button icon={Copy} onClick={() => copy(snippet)}>Copy request</Button></div>
     </Card>
-    <Card className="integration-card"><h2>Check access</h2><p>Send the same payload to <code>POST /api/check</code> periodically while your app is open. A successful response includes <code>valid</code>, the device ID, and an expiry timestamp in epoch milliseconds or <code>null</code> for lifetime access.</p>
+    <Card className="integration-card"><h2>Check access</h2><p>Send the same payload to <code>POST {apiPath('/check')}</code> periodically while your app is open. A successful response includes <code>valid</code>, the device ID, and an expiry timestamp in epoch milliseconds or <code>null</code> for lifetime access.</p>
       <p>Stop licensed access after a denial. An expired, paused, banned, or removed license or device returns HTTP 403.</p>
       <h2>Private Site access</h2><p>Send requests through your application server using the Sites service credential for this Site. Store the credential on the server and pass individual customer keys and stable, app-generated device IDs in request bodies.</p>
       <p>Both endpoints validate licenses from the Live workspace.</p>
@@ -425,14 +427,15 @@ function Integration({ applications, copy }) {
   </div><Card className="panel platform-form">
     <h3>Session API</h3>
     <p className="muted">Authenticate with a license key and device ID. Send the returned session token as a bearer credential for heartbeat, content, and sign-out.</p>
-    <pre className="code-block">{'POST /api/v1/sign-in    { appId, key, deviceId, version }\nPOST /api/v1/heartbeat  Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/content    Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/download   { releaseId } and the session token\nPOST /api/v1/end        Authorization: Bearer SESSION_TOKEN'}</pre>
+    <pre className="code-block">{'POST /api/v1/sign-in    { appId, key, deviceId, version }\nPOST /api/v1/heartbeat  Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/content    Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/download   { releaseId } and the session token\nPOST /api/v1/end        Authorization: Bearer SESSION_TOKEN'.replaceAll('/api/', apiPath('/'))}</pre>
     <p className="muted">If the application has a secret, include it as the bearer credential on sign-in. Keep application secrets on a trusted server.</p>
   </Card></div>
 }
 
 function App() {
+  const workspacePreference = tenantId ? 'lc-workspace-' + tenantId : 'lc-workspace'
   const [page, setPage] = useState(getPage)
-  const [workspace, setWorkspace] = useState(() => localStorage.getItem('lc-workspace') === 'live' ? 'live' : 'sample')
+  const [workspace, setWorkspace] = useState(() => localStorage.getItem(workspacePreference) === 'sample' ? 'sample' : 'live')
   const [dark, setDark] = useState(() => localStorage.getItem('lc-appearance') !== 'light')
   const [data, setData] = useState(emptyWorkspace)
   const [loaded, setLoaded] = useState(false)
@@ -495,19 +498,19 @@ function App() {
   }, [page, loaded])
   useEffect(() => {
     const abort = new AbortController()
-    localStorage.setItem('lc-workspace', workspace)
+    localStorage.setItem(workspacePreference, workspace)
     setLoaded(false)
     setLoadError('')
     setLoginRequired(false)
     setAccountAccess(null)
     setData(emptyWorkspace())
-    fetch('/api/workspace?workspace=' + workspace, { signal: abort.signal })
+    fetch(apiPath('/workspace') + '?workspace=' + workspace, { signal: abort.signal })
       .then(async response => {
         const result = await response.json()
         if (abort.signal.aborted) return
         setPasswordLogin(response.headers.get('X-Licensify-Auth') === 'password')
         if (response.status === 401) setLoginRequired(true)
-        if (response.status === 403 && workspace === 'sample') {
+        if ((response.status === 403 || response.status === 401) && workspace === 'sample') {
           setWorkspace('live')
           return
         }
@@ -525,7 +528,7 @@ function App() {
         if (!abort.signal.aborted) setLoadError(error.message || 'Unable to load workspace.')
       })
     return () => abort.abort()
-  }, [workspace, reload])
+  }, [workspace, reload, workspacePreference])
   useEffect(() => {
     if (!toast) return
     const timeout = setTimeout(() => setToast(''), 3600)
@@ -543,12 +546,13 @@ function App() {
     setBusy(true)
     setLoginError('')
     try {
-      const response = await fetch('/api/owner/' + action, {
+      const response = await fetch('/api/' + (tenantId ? 'account' : 'owner') + '/' + action, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action === 'login' ? { password } : {}),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error)
+      if (tenantId && action === 'logout') { location.replace('/'); return }
       setModal(null)
       setAccount('Administrator')
       setRole('')
@@ -606,7 +610,7 @@ function App() {
     const botSync = ['bot-register', 'bot-disconnect', 'bot-status'].includes(action)
     const endpoint = botSync ? 'bots/' + input.id + '/' + action.slice(4) : action === 'test' ? 'test' : 'manage'
     try {
-      const response = await fetch('/api/' + endpoint + '?workspace=' + workspace, {
+      const response = await fetch(apiPath('/' + endpoint) + '?workspace=' + workspace, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...input }),
       })
       const result = await response.json()
@@ -653,6 +657,32 @@ function App() {
   const canIssue = writer && (!grants || grants.includes('issue'))
   const canExport = writer && (!grants || grants.includes('export'))
 
+  if (!role || loadError) return <EntryLayout><main className="entry-auth"><div className="entry-card">
+    <ShieldCheck size={24} className="entry-auth-icon" />
+    <h1>{tenantId ? 'Licensify workspace' : 'Admin sign-in'}</h1>
+    {!loadError && <p role="status">Checking your sign-in…</p>}
+    {loadError && <p role="alert">{loadError}</p>}
+    {accountAccess && <p>Signed in as <strong>{accountAccess.email}</strong></p>}
+    {loadError && loginRequired && passwordLogin && !tenantId && <form onSubmit={event => {
+      event.preventDefault()
+      ownerLogin('login', new FormData(event.currentTarget).get('password'))
+    }}>
+      <Field label="Owner password"><input className="control" name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
+      {loginError && <p className="error" role="alert">{loginError}</p>}
+      <Button variant="primary" type="submit" disabled={busy}>Sign in</Button>
+    </form>}
+    {loadError && <div className="actions">
+      {loginRequired && tenantId && <a className="btn btn-primary" href="/login">Sign in</a>}
+      {loginRequired && !passwordLogin && !tenantId && <a className="btn btn-primary" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">Sign in with ChatGPT</a>}
+      {!loginRequired && <Button icon={RotateCcw} onClick={() => setReload(value => value + 1)}>Retry</Button>}
+      {accountAccess && <a className="btn btn-outline" href="/signout-with-chatgpt?return_to=%2Fadmin" target="_top">Switch ChatGPT account</a>}
+    </div>}
+    {accountAccess && <details><summary>Account access reference</summary>
+      <input className="control mono" aria-label="Account access reference" readOnly value={accountAccess.reference} onFocus={event => event.currentTarget.select()} />
+      <Button icon={Copy} onClick={() => copy(accountAccess.reference)}>{toast || 'Copy reference'}</Button>
+    </details>}
+  </div></main></EntryLayout>
+
   return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
     <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
     <header className="topbar">
@@ -675,7 +705,7 @@ function App() {
         </div>
       </details>
       <nav aria-label="Console">
-        {navigation.map(([group, items]) => <div className="nav-group" key={group}><span>{group}</span>{items.filter(([id]) => role === 'owner' || !restrictedPages.has(id)).map(([id, label, Icon]) =>
+        {navigation.map(([group, items]) => <div className="nav-group" key={group}><span>{group}</span>{items.filter(([id]) => (!tenantId || !['team', 'mcp'].includes(id)) && (role === 'owner' || !restrictedPages.has(id))).map(([id, label, Icon]) =>
           <a href={'#' + id} aria-label={label} title={label} onClick={() => setMenu(false)} aria-current={page === id ? 'page' : undefined} key={id}><Icon size={18} /><span>{label}</span></a>
         )}</div>)}
       </nav>
@@ -692,31 +722,6 @@ function App() {
           {page === 'applications' && role === 'owner' && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => open({ kind: 'app' })}>New application</Button>}
         </div>
       </div>
-      {loadError && <Card className="panel failed"><p role="alert">{loadError}</p>
-        {accountAccess && <p>Signed in as <strong>{accountAccess.email}</strong></p>}
-        {loginRequired && passwordLogin && <form className="platform-form" onSubmit={event => {
-          event.preventDefault()
-          ownerLogin('login', new FormData(event.currentTarget).get('password'))
-        }}>
-          <Field label="Owner password"><input className="control" name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
-          {loginError && <p className="error" role="alert">{loginError}</p>}
-          <Button variant="primary" type="submit" disabled={busy}>Sign in</Button>
-        </form>}
-        <div className="actions">{loginRequired && !passwordLogin
-          ? <a className="btn btn-primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a>
-          : !loginRequired && <Button icon={RotateCcw} onClick={() => setReload(reload + 1)}>Retry</Button>}
-          {accountAccess && <a className="btn btn-outline" href="/signout-with-chatgpt?return_to=%2F" target="_top">Switch ChatGPT account</a>}
-        </div>
-        {accountAccess && <details>
-          <summary>Account access reference</summary>
-          <p>Share this reference with the Site owner to request access.</p>
-          <div className="actions">
-            <input className="control mono" aria-label="Account access reference" readOnly value={accountAccess.reference} onFocus={event => event.currentTarget.select()} />
-            <Button icon={Copy} onClick={() => copy(accountAccess.reference)}>Copy reference</Button>
-          </div>
-        </details>}
-        <div className="actions"><a className="btn btn-outline" href="/?portal=customer">Customer portal</a><a className="btn btn-outline" href="/?portal=reseller">Reseller portal</a></div>
-      </Card>}
       {!loaded && !loadError && <LoadingView page={page} />}
       {loaded && page === 'overview' && <Overview data={data} go={go} open={openLicense} filter={filterLicenses} issue={issue} copy={copy} workspace={workspace} />}
       {loaded && page === 'dashboard' && <Dashboard data={data} go={go} filter={filterLicenses} />}
@@ -742,7 +747,7 @@ function App() {
       {loaded && page === 'api' && <Integration applications={workspace === 'live' ? data.applications : []} copy={copy} />}
       {loaded && page === 'sdk' && <SdkExamples applications={workspace === 'live' ? data.applications : []} copy={copy} />}
       {loaded && platformPages.has(page) && <PlatformPage key={page + workspace} page={page} data={data} mutate={mutate} busy={busy} role={role} workspace={workspace} reload={() => setReload(reload + 1)} />}
-      {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><div className="actions"><a href="/?portal=customer">Customer portal</a><a href="/?portal=reseller">Reseller portal</a><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></div></footer>}
+      {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><div className="actions"><a href={portalPath('customer')}>Customer portal</a><a href={portalPath('reseller')}>Reseller portal</a><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></div></footer>}
     </main>
     {modal?.kind === 'app' && <Dialog title={modal.app ? 'Edit application' : 'New application'} description={modal.fromIssue ? 'Create an application before issuing a license.' : 'Set the application name and description.'} close={close}>
       {error && <p className="error" role="alert">{error}</p>}
@@ -776,7 +781,7 @@ function App() {
     </Dialog>}
     {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p>
       {loginError && <p className="error" role="alert">{loginError}</p>}
-      {passwordLogin && loaded && <Button disabled={busy} onClick={() => ownerLogin('logout')}>Sign out</Button>}
+      {(passwordLogin || tenantId) && loaded && <Button disabled={busy} onClick={() => ownerLogin('logout')}>Sign out</Button>}
     </Dialog>}
     {toast && <div className="toast" role="status"><CircleCheck size={18} />{toast}</div>}
   </div>
@@ -784,5 +789,11 @@ function App() {
 
 const queryParams = new URLSearchParams(location.search)
 const portal = queryParams.get('portal')
-createRoot(document.getElementById('root')).render(portal === 'customer' || portal === 'reseller'
-  ? <Portal kind={portal} initialApp={queryParams.get('app') || ''} /> : <App />)
+const path = location.pathname.replace(/\/$/, '') || '/'
+let view = <Landing />
+if (path === '/admin' || tenantId) view = <App />
+if (path === '/login' || path === '/signup') view = <WorkspaceSignIn register={path === '/signup'} />
+if ((path === '/' || tenantId) && (portal === 'customer' || portal === 'reseller')) {
+  view = <Portal kind={portal} initialApp={queryParams.get('app') || ''} />
+}
+createRoot(document.getElementById('root')).render(view)
