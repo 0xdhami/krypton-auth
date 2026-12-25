@@ -621,7 +621,12 @@ async function uploadRelease(request, url, env, id) {
   return json({ uploaded: true })
 }
 
-async function clientRoute(request, env, operation) {
+function requireAppCredential(app, suppliedHash, workspace) {
+  if (workspace === 'sample' && !app.secretHash) throw new HttpError(401, 'Generate an application secret in Sandbox settings first.')
+  if (app.secretHash && !equal(app.secretHash, suppliedHash)) throw new HttpError(401, 'Application credential was not accepted.')
+}
+
+async function clientRoute(request, env, operation, workspace) {
   if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
   await rateLimit(env.DB, request, 'client:' + operation, operation === 'sign-in' ? 30 : 120)
   const payload = ['sign-in', 'download', 'file'].includes(operation) ? await readPayload(request) : {}
@@ -631,11 +636,11 @@ async function clientRoute(request, env, operation) {
     const context = contextFor(request, payload, env)
     const token = randomToken()
     const sessionHash = await digest(token)
-    const account = payload.username ? await portalCredentials((await readWorkspace(env.DB, 'live')).data, 'customer', payload) : null
+    const account = payload.username ? await portalCredentials((await readWorkspace(env.DB, workspace)).data, 'customer', payload) : null
     const proof = account ? await verifySecondFactor(env, account, payload.code) : null
-    const { result } = await updateWorkspace(env.DB, 'live', data => {
+    const { result } = await updateWorkspace(env.DB, workspace, data => {
       const app = findApp(data, payload.appId)
-      if (app.secretHash && !equal(app.secretHash, providedHash)) throw new HttpError(401, 'Application credential was not accepted.')
+      requireAppCredential(app, providedHash, workspace)
       try {
         applyPolicy(data, app, context, payload.version)
         if (account) {
@@ -673,7 +678,7 @@ async function clientRoute(request, env, operation) {
     }
     return downloadRelease(env, release)
   }
-  const { result } = await updateWorkspace(env.DB, 'live', data => {
+  const { result } = await updateWorkspace(env.DB, workspace, data => {
     const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
     if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, appMessage(data.applications.find(item => item.id === session?.appId), 'sessionEnded', 'Session ended. Sign in again.', session))
     const app = findApp(data, session.appId)
@@ -796,8 +801,12 @@ export default {
       if (fileMatch && method === 'PUT') return await uploadProtected(request, url, env, fileMatch[1])
       const supportMatch = pathname.match(/^\/api\/support\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/)
       if (supportMatch) return await supportAttachment(request, url, env, supportMatch[1], supportMatch[2])
-      const clientMatch = pathname.match(/^\/api\/v1\/(sign-in|heartbeat|end|content|download|file)$/)
-      if (clientMatch) return await clientRoute(request, env, clientMatch[1])
+      const clientMatch = pathname.match(/^\/api\/(sandbox\/)?v1\/(sign-in|heartbeat|end|content|download|file)$/)
+      if (clientMatch) {
+        const [, sandbox, operation] = clientMatch
+        if (sandbox && ['download', 'file'].includes(operation)) throw new HttpError(404, 'File downloads are available in Live.')
+        return await clientRoute(request, env, operation, sandbox ? 'sample' : 'live')
+      }
       const developerMatch = pathname.match(/^\/api\/developer\/(applications|licenses|customers|sessions|activity)$/)
       if (developerMatch) return await developerRoute(request, env, developerMatch[1])
       const storeMatch = pathname.match(/^\/api\/stores\/([a-z0-9-]+)\/events$/)
@@ -807,17 +816,20 @@ export default {
       const botMatch = pathname.match(/^\/api\/bots\/([a-z0-9-]+)\/(updates|register|disconnect|status)$/)
       if (botMatch) return await botRoute(request, env, url, botMatch[1], botMatch[2])
 
-      if (pathname === '/api/activate' || pathname === '/api/check') {
+      const legacyMatch = pathname.match(/^\/api\/(sandbox\/)?(activate|check)$/)
+      if (legacyMatch) {
         if (method !== 'POST') throw new HttpError(405, 'Use POST.')
         await rateLimit(env.DB, request, 'legacy-license', 120)
         const payload = await readPayload(request)
         const token = requestToken(request)
         const tokenHash = token ? await digest(token) : ''
-        const { result } = await updateWorkspace(env.DB, 'live', data => {
+        const [, sandbox, operation] = legacyMatch
+        const target = sandbox ? 'sample' : 'live'
+        const { result } = await updateWorkspace(env.DB, target, data => {
           const app = findApp(data, payload.appId)
-          if (app.secretHash && !equal(app.secretHash, tokenHash)) throw new HttpError(401, 'Application credential was not accepted.')
+          requireAppCredential(app, tokenHash, target)
           applyPolicy(data, app, contextFor(request, payload, env), payload.version)
-          return checkLicense(data, payload, pathname === '/api/activate')
+          return checkLicense(data, payload, operation === 'activate')
         })
         return json(result)
       }
@@ -836,8 +848,10 @@ export default {
         if (pathname === '/api/test' && workspace !== 'sample') throw new HttpError(403, 'Activation tests are available in Sandbox.')
         const { data, result } = await updateWorkspace(env.DB, workspace, current => {
           const writer = workspace === 'live' ? accessFor(current, request, env) : access
-          return pathname === '/api/manage'
-            ? manageAuthorized(current, payload, writer) : checkLicense(current, payload, true)
+          if (pathname === '/api/manage') return manageAuthorized(current, payload, writer)
+          const app = findApp(current, payload.appId)
+          applyPolicy(current, app, contextFor(request, payload, env), payload.version)
+          return checkLicense(current, payload, true)
         })
         if (workspace === 'live' && data.platform.deliveries.length) ctx?.waitUntil(deliverDue(env, readWorkspace, updateWorkspace).catch(() => {}))
         return json({ data: workspaceView(data, access), result })

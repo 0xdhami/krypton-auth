@@ -281,6 +281,10 @@ select.control { appearance: none; padding-inline-end: 2rem; background-image: u
 .application-card, .integration-card { min-width: 0; padding: 1.25rem; gap: .75rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--card); box-shadow: none; }
 .application-card > .btn { align-self: start; margin-top: auto; }
 .application-top { display: flex; align-items: center; justify-content: space-between; }
+.app-action-menu { position: relative; }
+.app-action-menu > summary { list-style: none; }
+.app-action-menu > summary::-webkit-details-marker { display: none; }
+.app-action-menu .workspace-options { right: 0; left: auto; min-width: 11rem; }
 .application-meta { display: flex; gap: 1rem; color: var(--muted-foreground); font-size: .9375rem; }
 .application-meta strong { color: var(--foreground); font-weight: 600; }
 .integration-card p, .about p { max-width: 70ch; color: var(--muted-foreground); font-size: .9375rem; line-height: 1.6; }

@@ -143,6 +143,37 @@ test('program sign-in, forced updates, device limits, invalid keys and session t
   await program('sign-in', body, appSecret, 403)
 })
 
+test('Sandbox activation and sessions enforce app policy without touching Live', async () => {
+  const { call, createApp, issue, manage } = fixture()
+  const sandbox = (action, body) => call('/api/manage?workspace=sample', { body: { action, ...body } })
+  const app = (await sandbox('create-app', { name: 'Sandbox policy fixture' })).data.applications.find(app => app.name === 'Sandbox policy fixture')
+  const key = (await sandbox('generate', { appId: app.id, count: 1, days: 1, limit: 1 })).result.keys[0]
+  const credentials = { appId: app.id, key, version: '1.0.0', deviceId: 'sandbox-fixture' }
+  const program = (route, options) => call('/api/sandbox/' + route, { email: null, ...options })
+  await program('activate', { body: credentials, expected: 401 })
+  const secret = (await sandbox('app-secret', { id: app.id })).result.secret
+  await program('activate', { body: credentials, token: secret })
+  assert.equal((await program('check', { body: credentials, token: secret })).valid, true)
+  const { token } = await program('v1/sign-in', { body: credentials, token: secret })
+  await program('v1/heartbeat', { body: {}, token })
+  await call('/api/v1/heartbeat', { body: {}, token, email: null, expected: 403 })
+  await call('/api/activate?workspace=sample', { body: credentials, token: secret, email: null, expected: 404 })
+  await sandbox('app-settings', { id: app.id, disabled: true })
+  const preview = await call('/api/test?workspace=sample', { body: credentials, expected: 403 })
+  assert.equal(preview.error, 'This application is disabled.')
+  assert.equal((await program('v1/sign-in', { body: credentials, token: secret, expected: 403 })).error, preview.error)
+  await program('check', { body: credentials, token: secret, expected: 403 })
+  await program('v1/heartbeat', { body: {}, token, expected: 403 })
+  await sandbox('app-settings', { id: app.id, disabled: false })
+  await sandbox('session-end-all', { appId: app.id })
+  await program('v1/heartbeat', { body: {}, token, expected: 403 })
+  const liveApp = await createApp('Live policy fixture')
+  const livePayload = { ...credentials, appId: liveApp, key: await issue(liveApp) }
+  await manage('app-settings', { id: liveApp, disabled: true })
+  assert.equal((await call('/api/v1/sign-in', { body: livePayload, email: null, expected: 403 })).error, preview.error)
+  assert.equal((await call('/api/workspace')).data.platform.sessions.length, 0)
+})
+
 test('customer redemption is isolated and resets preserve cooldown', async () => {
   const { call, manage, issue, createApp, portal } = fixture()
   const appId = await createApp('Customer portal app')

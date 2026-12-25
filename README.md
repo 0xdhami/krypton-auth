@@ -113,6 +113,13 @@ refusal, and heartbeat every 30 seconds.
 Legacy `/api/activate` and `/api/check` continue to work. Scoped developer
 tokens can read the resources shown in Developer credentials.
 
+Sandbox provides `/api/sandbox/activate`, `/api/sandbox/check`, and
+`/api/sandbox/v1/` for sign-in, heartbeat, content, and end. Generate an
+app secret in Sandbox before testing a request from outside the console.
+The Program API and SDK pages show the correct URLs for the selected
+workspace, including the workspace ID for registered accounts. Live and
+Sandbox license data and session tokens are separate.
+
 ### Integrations
 
 For a custom store, register a product, exact unit price in minor units,

@@ -1,4 +1,4 @@
-import { apiPath, portalPath } from '../../lib/routes'
+import { apiPath, portalPath, programPath } from '../../lib/routes'
 import { useState, useEffect } from 'react'
 import { Card } from '../../upstream/card'
 import { DAY, statusOf } from '../../model'
@@ -145,12 +145,13 @@ function Table({ columns, rows, empty = 'No records yet.' }) {
 function stateLabel(data, session) {
   const license = data.licenses.find(item => item.id === session.licenseId)
   if (session.endedAt || !license || statusOf(license) !== 'Active' || !license.devices.some(item => item.id === session.deviceId)) return 'Ended'
+  if (data.applications.some(app => app.id === session.appId && app.disabled)) return 'Blocked'
   return Date.now() - session.last > 120_000 ? 'Disconnected' : 'Live'
 }
 const badge = value => <span className={'status ' + (['Live', 'Enabled', 'Approved', 'Published'].includes(value) ? 'active' : value === 'Waiting' || value === 'Disconnected' ? 'expired' : '')}>{value}</span>
 const enabled = row => badge(row.enabled ? 'Enabled' : 'Disabled')
 
-export function PlatformPage({ page, data, mutate, busy, role, workspace, reload }) {
+export function PlatformPage({ page, data, mutate, busy, role, grants, workspace, reload }) {
   const [editing, setEditing] = useState(undefined)
   const [panel, setPanel] = useState('')
   const [range, setRange] = useState(7)
@@ -230,14 +231,26 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
       { label: 'Customer account', action: 'customer-save', fields: [applicationField, nameField, emailField, passwordField, field('enabled', 'Account enabled', 'checkbox', { initial: true }), field('note', 'Note')] })
   } else if (page === 'sessions') {
     const rows = (p.sessions || []).map(row => ({ ...row, state: stateLabel(data, row) }))
+    const appRows = appId ? rows.filter(row => row.appId === appId) : rows
+    const sessionStates = ['Live', 'Disconnected', 'Blocked', 'Ended']
+    const canEnd = writer && (!grants || grants.includes('sessions'))
     body = <Card className="panel">{header('Program sessions', 'Live sessions expire after two minutes without a check-in.', <>
       <Action disabled={busy} onClick={reload}><RotateCcw size={16} />Refresh</Action>
-      <select className="control" value={filter} aria-label="Session status" onChange={event => setFilter(event.target.value)}>{['All', 'Live', 'Disconnected', 'Ended'].map(item => <option key={item}>{item}</option>)}</select>
+      <select className="control" value={appId} aria-label="Session application" onChange={event => { setAppId(event.target.value); setConfirm('') }}>
+        <option value="">All applications</option>{apps.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+      <select className="control" value={filter} aria-label="Session status" onChange={event => setFilter(event.target.value)}>{['All', ...sessionStates].map(item => <option key={item}>{item}</option>)}</select>
+      {canEnd && appId && menu('End all sessions', () => setConfirm(appId), !appRows.some(row => !row.endedAt))}
     </>)}
-      <Table rows={rows.filter(row => filter === 'All' || row.state === filter)} columns={[
+      <div className="metrics platform-metrics">{sessionStates.map(state =>
+        <div className="metric-button" key={state}><p>{state}</p><strong>{money(appRows.filter(row => row.state === state).length)}</strong></div>)}</div>
+      {confirm === appId && appId && <div className="confirm"><p>End all sessions for {activeApp?.name}?</p>
+        {menu('Confirm end all', () => save('session-end-all', { appId }))}{menu('Cancel', () => setConfirm(''))}
+      </div>}
+      <Table rows={appRows.filter(row => filter === 'All' || row.state === filter)} columns={[
         ['Device', 'deviceId'], ['Application', appName], ['State', row => badge(row.state)],
         ['Country', 'country'], ['Started', row => date(row.createdAt)], ['Last check-in', row => date(row.last)],
-        ['Manage', row => writer && row.state === 'Live' && menu('End session', () => save('session-end', { id: row.id }))],
+        ['Manage', row => canEnd && row.state === 'Live' && menu('End session', () => save('session-end', { id: row.id }))],
       ]} empty="Sessions appear when your software signs in through the program API." />
     </Card>
   } else if (page === 'analytics') {
@@ -443,11 +456,11 @@ export function PlatformPage({ page, data, mutate, busy, role, workspace, reload
   </div>
 }
 
-export function SdkExamples({ applications, copy }) {
+export function SdkExamples({ applications, copy, workspace }) {
   const [language, setLanguage] = useState('Node.js')
   const [app, setApp] = useState('')
   const appId = app || applications[0]?.id || 'APP_ID'
-  const endpoint = location.origin + apiPath('/v1/')
+  const endpoint = location.origin + programPath(workspace, '/v1/')
   const generators = {
     'Node.js': () => [
       `const base = ${JSON.stringify(endpoint)};`,
@@ -502,6 +515,7 @@ export function SdkExamples({ applications, copy }) {
   return <Card className="panel platform-form">
     <h3>Program integration examples</h3>
     <p className="muted">Run the examples on a trusted server. Stop licensed access when the API denies a heartbeat.</p>
+    {workspace === 'sample' && <p className="muted">Sandbox examples use a separate API path. Set APP_SECRET to the secret generated in Sandbox App settings.</p>}
     <div className="platform-fields">
       <Field spec={field('language', 'Language', 'select', { choices: options(Object.keys(all)), onChange: event => setLanguage(event.target.value) })} row={{ language }} />
       <Field spec={field('app', 'Application', 'select', { choices: (applications.length ? applications : [{ id: 'APP_ID', name: 'Application ID placeholder' }]).map(item => [item.id, item.name]), onChange: event => setApp(event.target.value) })} row={{ app: appId }} />

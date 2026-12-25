@@ -10,7 +10,7 @@ import { Card } from './upstream/card'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
 import { PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
-import { apiPath, portalPath, tenantId } from './lib/routes'
+import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
 import './style.css'
 
 const navigation = [
@@ -50,7 +50,9 @@ const stateDescriptions = {
 const platformPages = new Set(['analytics', 'customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
 const restrictedPages = new Set(['resellers', 'stores', 'bots', 'developer', 'webhooks', 'team'])
 const fmt = new Intl.NumberFormat()
+const bulkLimit = 50
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const today = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime() }
@@ -116,13 +118,20 @@ function exportCsv(records, data) {
   download('licenses.csv', [header, ...rows].map(row => row.map(escape).join(',')).join('\r\n'), 'text/csv')
 }
 
-function LicenseTable({ records, data, open, selected, toggle, empty = 'No licenses found.' }) {
+function LicenseTable({ records, data, open, selected, toggle, togglePage, empty = 'No licenses found.' }) {
+  const pageSelected = toggle ? records.filter(license => selected.includes(license.id)).length : 0
+  const allSelected = records.length > 0 && pageSelected === records.length
+  const partialPage = pageSelected > 0 && !allSelected
   return <div className="table-wrap"><table>
-    <thead><tr>{toggle && <th><span className="sr-only">Select</span></th>}<th>License key</th><th>Application</th><th>Status</th><th>Devices</th><th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead>
+    <thead><tr>{toggle && <th scope="col"><input type="checkbox" aria-label="Select all keys on this page"
+      title="Select all keys on this page" checked={allSelected} ref={input => { if (input) input.indeterminate = partialPage }}
+      disabled={!records.length || (!allSelected && selected.length + records.length - pageSelected > bulkLimit)}
+      onChange={() => togglePage(records.map(license => license.id), allSelected)} /></th>}<th>License key</th><th>Application</th><th>Status</th><th>Devices</th><th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead>
     <tbody>{records.map(license => {
       const app = appFor(data, license.appId)
       return <tr key={license.id}>
-        {toggle && <td><input type="checkbox" aria-label={'Select key ending ' + license.key.slice(-4)} checked={selected.includes(license.id)} onChange={() => toggle(license.id)} /></td>}
+        {toggle && <td><input type="checkbox" aria-label={'Select key ending ' + license.key.slice(-4)} checked={selected.includes(license.id)}
+          disabled={selected.length === bulkLimit && !selected.includes(license.id)} onChange={() => toggle(license.id)} /></td>}
         <td><button className="key-link" onClick={() => open(license.id)}>{license.key.slice(0, 11)}<span>••••</span>{license.key.slice(-4)}</button></td>
         <td><span className="table-app"><AppMark app={app} small />{app?.name}</span></td>
         <td><Status value={statusOf(license)} /></td>
@@ -220,12 +229,12 @@ function RecentLicenses({ data, open, filter }) {
   )
 }
 
-function activationExample(appId = 'YOUR_APP_ID') {
+function activationExample(app, workspace) {
   return [
-    'curl ' + location.origin + apiPath('/activate') + ' \\',
+    'curl ' + location.origin + programPath(workspace, '/activate') + ' \\',
     "  -H 'Content-Type: application/json' \\",
-    '  -H "OAI-Sites-Authorization: Bearer $SITES_SERVICE_TOKEN" \\',
-    "  -d '" + JSON.stringify({ appId, key: 'YOUR_LICENSE_KEY', deviceId: 'YOUR_DEVICE_ID' }) + "'",
+    ...(workspace === 'sample' || app?.hasSecret ? ['  -H "Authorization: Bearer $APP_SECRET" \\'] : []),
+    "  -d '" + JSON.stringify({ appId: app?.id || 'YOUR_APP_ID', key: 'YOUR_LICENSE_KEY', deviceId: 'YOUR_DEVICE_ID', version: app?.version || '1.0.0' }) + "'",
   ].join('\n')
 }
 
@@ -239,7 +248,7 @@ function SetupGuide({ data, go, issue, copy, workspace }) {
     [KeyRound, 'Generate a license key', 'Choose how long it lasts and how many devices can use it.', hasLicense, issue],
     [CodeXml, 'Activate a device', 'Connect your application to the activation endpoint.', hasActivation, () => go('api')],
   ]
-  const request = activationExample(workspace === 'live' ? data.applications[0]?.id : undefined)
+  const request = activationExample(data.applications[0], workspace)
   return <Card className="panel setup-card">
         <div className="setup-content">
           <div className="setup-heading">
@@ -255,7 +264,7 @@ function SetupGuide({ data, go, issue, copy, workspace }) {
               <button onClick={() => action()}><span className="step-icon"><Icon size={21} /></span><span><strong>{title}</strong><small>{description}</small></span></button>
             </li>)}</ol>
             <section className="request-preview" aria-label="Activation request">
-              <div className="request-heading"><span className="panel-title-icon"><CodeXml size={20} /></span><div><h3>First activation</h3><p>POST {apiPath('/activate')}</p></div><IconButton icon={Copy} label="Copy activation example" onClick={() => copy(request)} /></div>
+              <div className="request-heading"><span className="panel-title-icon"><CodeXml size={20} /></span><div><h3>First activation</h3><p>POST {programPath(workspace, '/activate')}</p></div><IconButton icon={Copy} label="Copy activation example" onClick={() => copy(request)} /></div>
                 <pre tabIndex={0}>{'{\n  "appId": "YOUR_APP_ID",\n  "key": "LICENSE_KEY",\n  "deviceId": "DEVICE_ID"\n}'}</pre>
               <div className="request-status"><span><ShieldCheck size={20} />Device binding</span><strong>Enabled</strong></div>
             </section>
@@ -348,6 +357,12 @@ function LicenseDetail({ license, data, copy, submit, busy, allowTest, readOnly 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const app = appFor(data, license.appId)
   const status = statusOf(license)
+  const customer = data.platform?.customers?.find(item => item.id === license.customerId)
+  const sessions = (data.platform?.sessions || []).filter(session => session.licenseId === license.id)
+  const lastSignIn = Math.max(0, ...sessions.map(session => session.createdAt))
+  const online = app?.disabled ? 0 : sessions.filter(session => !session.endedAt && status === 'Active' &&
+    Date.now() - session.last <= 120_000 && license.devices.some(device => device.id === session.deviceId)).length
+  const activity = data.events.filter(event => event.licenseId === license.id).slice(0, 8)
   return <>
     <div className="detail-key"><code>{license.key}</code><IconButton icon={Copy} label="Copy license key" onClick={() => copy(license.key)} /></div>
     <dl className="detail-grid">
@@ -355,6 +370,9 @@ function LicenseDetail({ license, data, copy, submit, busy, allowTest, readOnly 
       <div><dt>Issued</dt><dd>{dateOr(license.createdAt)}</dd></div><div><dt>Expires</dt><dd>{dateOr(license.expiresAt, license.duration ? 'On activation' : 'Lifetime')}</dd></div>
       <div><dt>Activated</dt><dd>{dateOr(license.activatedAt)}</dd></div><div><dt>Device limit</dt><dd>{license.limit}</dd></div>
       <div><dt>Support ID</dt><dd>{license.id.slice(0, 8)}</dd></div><div><dt>Issued by</dt><dd>{license.issuer || 'Console'}</dd></div>
+      <div><dt>Last program sign-in</dt><dd>{lastSignIn ? dateTime.format(lastSignIn) : '—'}</dd></div><div><dt>Recorded sign-ins</dt><dd>{sessions.length}</dd></div>
+      <div><dt>Online sessions</dt><dd>{online}</dd></div>
+      {customer && <div><dt>Customer</dt><dd>{customer.username}<br />{customer.email}</dd></div>}
     </dl>
     {license.note && <div className="detail-section"><h3>Note</h3><p>{license.note}</p></div>}
     <div className="detail-section"><h3>Bound devices <small>{license.devices.length} / {license.limit}</small></h3>
@@ -364,7 +382,7 @@ function LicenseDetail({ license, data, copy, submit, busy, allowTest, readOnly 
       <Button disabled={busy} onClick={() => submit(license.pausedAt ? 'resume' : 'pause')}>{license.pausedAt ? 'Resume' : 'Pause'}</Button>
       <Button disabled={busy} onClick={() => submit(license.banned ? 'unban' : 'ban')}>{license.banned ? 'Unban' : 'Ban key'}</Button>
       <Button disabled={busy || !license.devices.length} onClick={() => submit('reset')} icon={RotateCcw}>Reset devices</Button>
-      {allowTest && <Button disabled={busy} onClick={() => submit('test', { appId: license.appId, key: license.key, deviceId: 'Sandbox workstation' })}>Test activation</Button>}
+      {allowTest && <Button disabled={busy} onClick={() => submit('test', { appId: license.appId, key: license.key, deviceId: 'Sandbox workstation', version: app?.version || '1.0.0' })}>Test activation</Button>}
     </div>
     <form className="inline-form" onSubmit={event => {
       event.preventDefault()
@@ -380,15 +398,22 @@ function LicenseDetail({ license, data, copy, submit, busy, allowTest, readOnly 
     {confirmDelete ? <div className="confirm"><p>Delete this license and its device bindings?</p><Button variant="danger" disabled={busy} onClick={() => submit('delete')}>Confirm deletion</Button><Button onClick={() => setConfirmDelete(false)}>Cancel</Button></div>
       : <Button variant="danger-text" onClick={() => setConfirmDelete(true)}>Delete license</Button>}
     </div>}
+    <div className="detail-section"><h3>Key activity</h3><ActivityList events={activity} data={data} /></div>
   </>
 }
 
-function Applications({ data, edit, filter }) {
+function Applications({ data, edit, filter, remove }) {
   if (!data.applications.length) return <Card className="panel empty"><Package size={24} /><p>Create your first application to start issuing keys.</p></Card>
   return <div className="application-grid">{data.applications.map(app => {
     const licenses = data.licenses.filter(license => license.appId === app.id)
     return <Card className="application-card" key={app.id}>
-      <div className="application-top"><AppMark app={app} /><IconButton icon={Ellipsis} label={'Edit ' + app.name} onClick={() => edit(app)} /></div>
+      <div className="application-top"><AppMark app={app} />{edit && <details className="app-action-menu">
+        <summary className="icon-button" aria-label={'Manage ' + app.name} title={'Manage ' + app.name}><Ellipsis size={21} /></summary>
+        <div className="workspace-options" onClick={event => { event.currentTarget.parentElement.open = false }}>
+          <button type="button" onClick={() => edit(app)}>Edit application</button>
+          {remove && <button type="button" onClick={() => remove(app)}>Delete application</button>}
+        </div>
+      </details>}</div>
       <div><h2>{app.name}</h2><p>{app.description || 'Software application'}</p></div>
       <div className="application-meta"><span><strong>{licenses.length}</strong> licenses</span><span><strong>{licenses.filter(license => statusOf(license) === 'Active').length}</strong> active</span></div>
       <Button onClick={() => filter(app.id)}>View licenses</Button>
@@ -406,28 +431,37 @@ function Devices({ data, open }) {
   </Card>
 }
 
-function Integration({ applications, copy }) {
+function Integration({ applications, copy, workspace, sites }) {
   const [selected, setSelected] = useState('')
   const id = selected || applications[0]?.id || 'YOUR_APP_ID'
-  const snippet = activationExample(id)
+  const sandbox = workspace === 'sample'
+  const endpoint = path => programPath(workspace, path)
+  const snippet = activationExample(applications.find(app => app.id === id), workspace)
   return <div className="page-content"><div className="integration-grid">
     <Card className="integration-card"><h2>Activate a device</h2>
-      <p>Call <code>POST {apiPath('/activate')}</code> when the customer enters a key. Timed licenses start on first activation and the device counts toward the license limit.</p>
+      <p>Call <code>POST {endpoint('/activate')}</code> when the customer enters a key. Timed licenses start on first activation and the device counts toward the license limit.</p>
       <Field label="Application"><select className="control" value={id} onChange={event => setSelected(event.target.value)}>
-        {!applications.length && <option value="YOUR_APP_ID">Create a live application to get its ID</option>}
+        {!applications.length && <option value="YOUR_APP_ID">Create an application to get its ID</option>}
         {applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
       </select></Field>
       <div className="code-block"><pre>{snippet}</pre></div><div><Button icon={Copy} onClick={() => copy(snippet)}>Copy request</Button></div>
     </Card>
-    <Card className="integration-card"><h2>Check access</h2><p>Send the same payload to <code>POST {apiPath('/check')}</code> periodically while your app is open. A successful response includes <code>valid</code>, the device ID, and an expiry timestamp in epoch milliseconds or <code>null</code> for lifetime access.</p>
+    <Card className="integration-card"><h2>Check access</h2><p>Send the same payload to <code>POST {endpoint('/check')}</code> periodically while your app is open. A successful response includes <code>valid</code>, the device ID, and an expiry timestamp in epoch milliseconds or <code>null</code> for lifetime access.</p>
       <p>Stop licensed access after a denial. An expired, paused, banned, or removed license or device returns HTTP 403.</p>
-      <h2>Private Site access</h2><p>Send requests through your application server using the Sites service credential for this Site. Store the credential on the server and pass individual customer keys and stable, app-generated device IDs in request bodies.</p>
-      <p>Both endpoints validate licenses from the Live workspace.</p>
+      <h2>{sandbox ? 'Sandbox endpoints' : 'Live endpoints'}</h2>
+      <p>{sandbox ? 'These endpoints use Sandbox keys and sessions. Generate an application secret in Sandbox App settings and send it as a bearer credential.' : 'These endpoints use Live keys and sessions. Switch to Sandbox for an isolated test.'}</p>
+      {sites && <p>For private Sites, send the Sites service credential from your server in the <code>OAI-Sites-Authorization</code> header.</p>}
     </Card>
   </div><Card className="panel platform-form">
     <h3>Session API</h3>
     <p className="muted">Authenticate with a license key and device ID. Send the returned session token as a bearer credential for heartbeat, content, and sign-out.</p>
-    <pre className="code-block">{'POST /api/v1/sign-in    { appId, key, deviceId, version }\nPOST /api/v1/heartbeat  Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/content    Authorization: Bearer SESSION_TOKEN\nPOST /api/v1/download   { releaseId } and the session token\nPOST /api/v1/end        Authorization: Bearer SESSION_TOKEN'.replaceAll('/api/', apiPath('/'))}</pre>
+    <pre className="code-block">{[
+      'sign-in    { appId, key, deviceId, version }',
+      'heartbeat  Authorization: Bearer SESSION_TOKEN',
+      'content    Authorization: Bearer SESSION_TOKEN',
+      ...(!sandbox ? ['download   { releaseId } and the session token'] : []),
+      'end        Authorization: Bearer SESSION_TOKEN',
+    ].map(route => 'POST ' + endpoint('/v1/') + route).join('\n')}</pre>
     <p className="muted">If the application has a secret, include it as the bearer credential on sign-in. Keep application secrets on a trusted server.</p>
   </Card></div>
 }
@@ -457,6 +491,8 @@ function App() {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('All statuses')
   const [appFilter, setAppFilter] = useState('')
+  const [durationFilter, setDurationFilter] = useState('')
+  const [issuedFilter, setIssuedFilter] = useState('')
   const [pageIndex, setPageIndex] = useState(0)
   const [eventFilter, setEventFilter] = useState('All events')
   const [logLimit, setLogLimit] = useState(25)
@@ -534,7 +570,7 @@ function App() {
     const timeout = setTimeout(() => setToast(''), 3600)
     return () => clearTimeout(timeout)
   }, [toast])
-  useEffect(() => { setPageIndex(0) }, [query, status, appFilter])
+  useEffect(() => { setPageIndex(0) }, [query, status, appFilter, durationFilter, issuedFilter])
 
   function go(next) {
     location.hash = next
@@ -591,12 +627,16 @@ function App() {
     setModal(null)
     setStatus('All statuses')
     setAppFilter('')
+    setDurationFilter('')
+    setIssuedFilter('')
     setQuery('')
     setSelected([])
   }
   function filterLicenses(nextStatus = 'All statuses', nextApp = '') {
     setStatus(nextStatus)
     setAppFilter(nextApp)
+    setDurationFilter('')
+    setIssuedFilter('')
     setQuery('')
     go('licenses')
   }
@@ -616,13 +656,14 @@ function App() {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error)
       setData(result.data)
+      if (action === 'delete') setSelected(current => current.filter(id => id !== input.id))
       if (inline) return result.result
       if (action === 'bulk') { setSelected([]); setModal(null); setToast('Licenses updated'); return }
       if (action === 'generate' || action === 'import') {
         open({ kind: 'issued', ...result.result })
-      } else if (['create-app', 'edit-app', 'delete'].includes(action)) {
+      } else if (['create-app', 'edit-app', 'app-delete', 'delete'].includes(action)) {
         setModal(null)
-        setToast({ 'create-app': 'Application created', 'edit-app': 'Application updated', delete: 'License deleted' }[action])
+        setToast({ 'create-app': 'Application created', 'edit-app': 'Application updated', 'app-delete': 'Application deleted', delete: 'License deleted' }[action])
         if (action === 'create-app') go('applications')
       } else {
         setToast(action === 'test' ? 'Device activation verified' : 'License updated')
@@ -639,12 +680,16 @@ function App() {
     else open({ kind: 'app', fromIssue: true })
   }
 
+  const search = query.trim().toLowerCase()
+  const issuedSince = issuedFilter ? Date.now() - Number(issuedFilter) * DAY : 0
   const visible = data.licenses.filter(license => {
-    const search = query.trim().toLowerCase()
-    const values = [license.id.slice(0, 8), license.key, license.note, appFor(data, license.appId)?.name || '', ...license.devices.map(device => device.id)]
+    const duration = license.duration ? license.duration <= 30 * DAY ? 'short' : 'long' : 'lifetime'
+    const values = [license.id, license.key, license.note, appFor(data, license.appId)?.name, ...license.devices.map(device => device.id)]
     return (!appFilter || license.appId === appFilter)
       && (status === 'All statuses' || statusOf(license) === status)
-      && (!search || values.some(value => value.toLowerCase().includes(search)))
+      && (!durationFilter || duration === durationFilter)
+      && (!issuedFilter || license.createdAt >= issuedSince)
+      && (!search || values.some(value => value?.toLowerCase().includes(search)))
   })
   const activeIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / 10) - 1))
   const shownLicenses = visible.slice(activeIndex * 10, activeIndex * 10 + 10)
@@ -730,13 +775,26 @@ function App() {
           <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>
           <select aria-label="Application filter" className="control compact" value={appFilter} onChange={event => setAppFilter(event.target.value)}><option value="">All applications</option>{data.applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select>
           <select aria-label="Status filter" className="control compact" value={status} onChange={event => setStatus(event.target.value)}>{['All statuses', ...statuses].map(option => <option key={option}>{option}</option>)}</select>
+          <select aria-label="License duration" className="control compact" value={durationFilter} onChange={event => setDurationFilter(event.target.value)}>
+            <option value="">All durations</option><option value="lifetime">Lifetime</option><option value="short">Up to 30 days</option><option value="long">Over 30 days</option>
+          </select>
+          <select aria-label="Issued date" className="control compact" value={issuedFilter} onChange={event => setIssuedFilter(event.target.value)}>
+            <option value="">Any issue date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+          </select>
           {canExport && <><Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>CSV</Button><Button disabled={!visible.length} onClick={() => download('licenses.txt', visible.map(item => item.key).join('\n'))}>TXT</Button></>}
         </div>
-        {writer && selected.length > 0 && <div className="filters"><span>{selected.length} selected</span>{canExport && <Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button>}<Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
-        <LicenseTable records={shownLicenses} data={data} open={openLicense} selected={selected} toggle={writer ? id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : current.length < 50 ? [...current, id] : current) : undefined} />
+        {writer && selected.length > 0 && <div className="filters"><span role="status">{selected.length} selected across pages · Limit {bulkLimit}</span>{canExport && <Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button>}<Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
+        <LicenseTable records={shownLicenses} data={data} open={openLicense} selected={selected}
+          toggle={writer ? id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : current.length < bulkLimit ? [...current, id] : current) : undefined}
+          togglePage={(ids, clear) => setSelected(current => {
+            if (clear) return current.filter(id => !ids.includes(id))
+            const next = [...new Set([...current, ...ids])]
+            return next.length <= bulkLimit ? next : current
+          })} />
         <div className="pagination"><span>{visible.length ? activeIndex * 10 + 1 : 0}–{Math.min((activeIndex + 1) * 10, visible.length)} of {visible.length}</span><div><IconButton label="Previous page" icon={ChevronLeft} disabled={activeIndex === 0} onClick={() => setPageIndex(activeIndex - 1)} /><IconButton label="Next page" icon={ChevronRight} disabled={(activeIndex + 1) * 10 >= visible.length} onClick={() => setPageIndex(activeIndex + 1)} /></div></div>
       </Card>}
-      {loaded && page === 'applications' && <Applications data={data} edit={app => open({ kind: 'app', app })} filter={id => filterLicenses('All statuses', id)} />}
+      {loaded && page === 'applications' && <Applications data={data} edit={writer && (!grants || grants.includes('apps')) ? app => open({ kind: 'app', app }) : undefined}
+        remove={role === 'owner' ? app => open({ kind: 'app-delete', app }) : undefined} filter={id => filterLicenses('All statuses', id)} />}
       {loaded && page === 'devices' && <Devices data={data} open={openLicense} />}
       {loaded && page === 'activity' && <Card className="panel">
         <div className="panel-heading"><div><h2>Workspace events</h2><p>Most recent {events.length} matching events</p></div>
@@ -744,14 +802,24 @@ function App() {
         <ActivityList events={events.slice(0, logLimit)} data={data} />
         {events.length > logLimit && <div className="pagination"><Button onClick={() => setLogLimit(logLimit + 25)}>Load more</Button></div>}
       </Card>}
-      {loaded && page === 'api' && <Integration applications={workspace === 'live' ? data.applications : []} copy={copy} />}
-      {loaded && page === 'sdk' && <SdkExamples applications={workspace === 'live' ? data.applications : []} copy={copy} />}
-      {loaded && platformPages.has(page) && <PlatformPage key={page + workspace} page={page} data={data} mutate={mutate} busy={busy} role={role} workspace={workspace} reload={() => setReload(reload + 1)} />}
+      {loaded && page === 'api' && <Integration key={workspace} applications={data.applications} workspace={workspace} sites={!passwordLogin && !tenantId} copy={copy} />}
+      {loaded && page === 'sdk' && <SdkExamples key={workspace} applications={data.applications} workspace={workspace} copy={copy} />}
+      {loaded && platformPages.has(page) && <PlatformPage key={page + workspace} page={page} data={data} mutate={mutate} busy={busy} role={role} grants={grants} workspace={workspace} reload={() => setReload(reload + 1)} />}
       {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><div className="actions"><a href={portalPath('customer')}>Customer portal</a><a href={portalPath('reseller')}>Reseller portal</a><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></div></footer>}
     </main>
     {modal?.kind === 'app' && <Dialog title={modal.app ? 'Edit application' : 'New application'} description={modal.fromIssue ? 'Create an application before issuing a license.' : 'Set the application name and description.'} close={close}>
       {error && <p className="error" role="alert">{error}</p>}
       <ApplicationForm app={modal.app} busy={busy} save={values => mutate(modal.app ? 'edit-app' : 'create-app', { ...values, id: modal.app?.id })} />
+    </Dialog>}
+    {modal?.kind === 'app-delete' && <Dialog title="Delete application" description="Only empty applications can be deleted. Disable an application with linked records to retain its history." close={close}>
+      {error && <p className="error" role="alert">{error}</p>}
+      <form onSubmit={event => {
+        event.preventDefault()
+        mutate('app-delete', { id: modal.app.id, confirm: new FormData(event.currentTarget).get('confirm') })
+      }}>
+        <Field label={'Type ' + modal.app.name + ' to confirm'}><input className="control" name="confirm" autoComplete="off" required /></Field>
+        <div className="dialog-actions"><Button onClick={close}>Cancel</Button><Button variant="danger" type="submit" disabled={busy}>Delete application</Button></div>
+      </form>
     </Dialog>}
     {modal?.kind === 'issue' && <Dialog title={modal.importKeys ? 'Import licenses' : 'Generate licenses'} description={'Issue keys in the ' + workspaceName.toLowerCase() + '.'} close={close}>
       {error && <p className="error" role="alert">{error}</p>}
