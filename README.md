@@ -12,12 +12,13 @@ Frontend design and development by New API contributors.
 See LICENSE and NOTICE for terms and attribution. This program is available
 under AGPLv3 and comes without warranty.
 
-The independent SVG UI assets in `public/` are Remix Icon glyphs from the
+The UI uses IBM Plex Sans and solid Font Awesome Free 7.3.0 glyphs from the
 [ff0l icon library](https://github.com/ff0l/ff0l-icon-library) at
-`9940204d6d5b818a3d875e6d885196317d9f43cd`. These assets retain the
-[Remix Icon License v1.0](public/remix-icon-license.txt). To regenerate them,
-pass the library's `icons/line/line.ttf` to `scripts/extract-icons.py` with
-Python and fontTools installed.
+`9940204d6d5b818a3d875e6d885196317d9f43cd`. The selected outlines were
+checked against the official Free release and converted to SVG symbols.
+The variable font was subset and converted to WOFF2. The assets retain the
+[CC BY 4.0 icon license](public/font-awesome-license.txt) and the
+[SIL Open Font License](public/plex-sans-license.txt).
 
 ## Build
 
