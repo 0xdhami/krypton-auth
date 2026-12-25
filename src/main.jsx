@@ -1,24 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  AppWindow, ArrowDownToLine, BookOpen, Check, ChevronLeft,
+  Activity, AppWindow, ArrowDownToLine, BookOpen, Check, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
-  History, KeyRound, LayoutDashboard, Laptop, Moon, Package, PanelLeft,
-  Plus, RotateCcw, Search, ShieldCheck, Sun, Upload, X,
-} from 'lucide-react'
+  FileList, Flash, History, KeyRound, LayoutDashboard, Laptop, Package, Palette,
+  PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
+} from './icons'
 import { Card } from './upstream/card'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
-import '@fontsource-variable/public-sans'
+import '@fontsource-variable/public-sans/wght.css'
 import './style.css'
 
 const navigation = [
-  ['Workspace', [['dashboard', 'Dashboard', LayoutDashboard], ['licenses', 'Licenses', KeyRound], ['applications', 'Applications', AppWindow]]],
-  ['Monitoring', [['devices', 'Devices', Laptop], ['activity', 'Activity log', History]]],
+  ['General', [['overview', 'Overview', Activity], ['dashboard', 'Dashboard', LayoutDashboard], ['licenses', 'License keys', KeyRound], ['activity', 'Activity log', FileList]]],
+  ['Management', [['applications', 'Applications', AppWindow], ['devices', 'Devices', Laptop]]],
   ['Developer', [['api', 'API & integration', CodeXml]]],
 ]
 const pages = Object.fromEntries(navigation.flatMap(([, items]) => items.map(item => [item[0], item[1]])))
 const stateDescriptions = {
-  dashboard: 'Monitor your licenses, applications, and device activity.',
+  overview: 'Set up licensing and manage access for your applications.',
+  dashboard: 'Track license usage and device activations over time.',
   licenses: 'Issue, import, and manage software license keys.',
   applications: 'Configure the software products you issue licenses for.',
   devices: 'View devices bound to a license and manage access.',
@@ -30,7 +31,7 @@ const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric'
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const today = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime() }
-const getPage = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard'
+const getPage = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
 const appFor = (data, id) => data.applications.find(app => app.id === id)
 const dateOr = (value, fallback = '—') => value ? date.format(value) : fallback
 
@@ -43,15 +44,19 @@ function relative(time) {
 }
 
 function Button({ children, variant = 'outline', icon: Icon, ...props }) {
-  return <button type="button" className={'btn btn-' + variant} {...props}>{Icon && <Icon size={16} />}{children}</button>
+  return <button type="button" className={'btn btn-' + variant} {...props}>{Icon && <Icon size={19} />}{children}</button>
 }
 
 function IconButton({ label, icon: Icon, ...props }) {
-  return <button type="button" className="icon-button" aria-label={label} title={label} {...props}><Icon size={17} /></button>
+  return <button type="button" className="icon-button" aria-label={label} title={label} {...props}><Icon size={21} /></button>
 }
 
 function AppMark({ app, small = false }) {
-  return <span className={'app-mark ' + (app?.color || 'blue') + (small ? ' small' : '')}><Package size={small ? 15 : 20} /></span>
+  return <span className={'app-mark ' + (app?.color || 'blue') + (small ? ' small' : '')}><Package size={small ? 18 : 23} /></span>
+}
+
+function PanelTitle({ icon: Icon, children }) {
+  return <h2 className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={19} /></span>}{children}</h2>
 }
 
 function Status({ value }) {
@@ -103,7 +108,7 @@ function ActivityList({ events, data }) {
   return <div className="event-list">{events.map(event => {
     const Icon = event.type === 'Activation' ? Laptop : event.type.includes('Application') ? Package : KeyRound
     return <div className="event-row" key={event.id}>
-      <span className={'event-icon ' + (event.type === 'Activation' ? 'blue' : 'violet')}><Icon size={16} /></span>
+      <span className={'event-icon ' + (event.type === 'Activation' ? 'blue' : 'violet')}><Icon size={19} /></span>
       <div className="event-main"><strong>{event.type}</strong><div>{appFor(data, event.appId)?.name || 'Application'} <span>·</span> {event.detail}</div></div>
       <time dateTime={new Date(event.time).toISOString()} title={date.format(event.time)}>{relative(event.time)}</time>
     </div>
@@ -122,7 +127,7 @@ function ActivationChart({ events }) {
   const scale = Math.max(4, Math.ceil(Math.max(...counts) / 4) * 4)
   const ticks = [scale, scale * .75, scale * .5, scale * .25, 0]
   return <Card className="panel chart-card">
-    <div className="panel-heading"><div><h2>Activation trend</h2><p>New device activations over time</p></div>
+    <div className="panel-heading"><div><PanelTitle icon={Activity}>Activation trend</PanelTitle><p>New device activations over time</p></div>
       <select className="control compact" aria-label="Activation date range" value={range} onChange={event => setRange(event.target.value)}><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select>
     </div>
     <div className="chart">
@@ -146,7 +151,7 @@ function ActivationChart({ events }) {
   </Card>
 }
 
-function Dashboard({ data, go, open, filter }) {
+function LicenseMetrics({ data, go, filter }) {
   const active = data.licenses.filter(license => statusOf(license) === 'Active')
   const devices = active.reduce((sum, license) => sum + license.devices.length, 0)
   const apps = data.applications.length
@@ -156,24 +161,103 @@ function Dashboard({ data, go, open, filter }) {
     ['Applications', apps, AppWindow, 'violet', 'Products with licensing enabled', () => go('applications')],
     ['Bound devices', devices, Laptop, 'blue', 'On active licenses', () => go('devices')],
   ]
-  return <>
-    <div className="metrics">{cards.map(([label, count, Icon, color, detail, click]) =>
-      <Card className="metric" key={label}><button className="metric-button" onClick={click}>
-        <div className="metric-top"><span>{label}</span><span className={'metric-icon ' + color}><Icon size={17} /></span></div>
-        <strong>{fmt.format(count)}</strong><p>{detail}</p>
-      </button></Card>
-    )}</div>
-    <div className="dashboard-grid">
-      <ActivationChart events={data.events} />
-      <Card className="panel activity-card">
-        <div className="panel-heading"><div><h2>Recent activity</h2><p>Latest changes in this workspace</p></div><IconButton icon={History} label="Open activity log" onClick={() => go('activity')} /></div>
-        <ActivityList events={data.events.slice(0, 5)} data={data} />
-      </Card>
-    </div>
+  return <div className="metrics">{cards.map(([label, count, Icon, color, detail, click]) =>
+    <button className="metric-button" key={label} onClick={click}>
+      <div className="metric-top"><span className={'metric-icon ' + color}><Icon size={20} /></span><span>{label}</span></div>
+      <strong>{fmt.format(count)}</strong><p>{detail}</p>
+    </button>
+  )}</div>
+}
+
+function RecentActivity({ data, go }) {
+  return <Card className="panel activity-card">
+    <div className="panel-heading"><div><PanelTitle icon={History}>Recent activity</PanelTitle><p>Latest changes in this workspace</p></div><IconButton icon={FileList} label="Open activity log" onClick={() => go('activity')} /></div>
+    <ActivityList events={data.events.slice(0, 5)} data={data} />
+  </Card>
+}
+
+function RecentLicenses({ data, open, filter }) {
+  return (
     <Card className="panel recent">
-      <div className="panel-heading"><div><h2>Recent licenses</h2><p>Most recently issued license keys</p></div><Button onClick={() => filter('All statuses')}>View all licenses</Button></div>
+      <div className="panel-heading"><div><PanelTitle icon={KeyRound}>Recent licenses</PanelTitle><p>Most recently issued license keys</p></div><Button onClick={() => filter('All statuses')}>View all licenses</Button></div>
       <LicenseTable records={data.licenses.slice(0, 5)} data={data} open={open} empty="Issue your first license to see it here." />
     </Card>
+  )
+}
+
+function activationExample(appId = 'YOUR_APP_ID') {
+  return [
+    'curl ' + location.origin + '/api/activate \\',
+    "  -H 'Content-Type: application/json' \\",
+    '  -H "OAI-Sites-Authorization: Bearer $SITES_SERVICE_TOKEN" \\',
+    "  -d '" + JSON.stringify({ appId, key: 'YOUR_LICENSE_KEY', deviceId: 'YOUR_DEVICE_ID' }) + "'",
+  ].join('\n')
+}
+
+function Overview({ data, go, open, filter, issue, copy, workspace }) {
+  const [guideOpen, setGuideOpen] = useState(() => localStorage.getItem('lc-guide') !== 'hidden')
+  const hasApp = data.applications.length > 0
+  const hasLicense = data.licenses.length > 0
+  const hasActivation = data.licenses.some(license => license.activatedAt)
+  const steps = [
+    [AppWindow, 'Create an application', 'Register the software you want to license.', hasApp, () => go('applications')],
+    [KeyRound, 'Generate a license key', 'Choose how long it lasts and how many devices can use it.', hasLicense, issue],
+    [CodeXml, 'Activate a device', 'Connect your application to the activation endpoint.', hasActivation, () => go('api')],
+  ]
+  const quickActions = [
+    [KeyRound, 'License keys', 'Issue, import, and manage keys.', () => filter()],
+    [AppWindow, 'Applications', 'Manage the products you license.', () => go('applications')],
+    [FileList, 'Activity log', 'Review key changes and activations.', () => go('activity')],
+    [BookOpen, 'API & integration', 'Connect your software to the license API.', () => go('api')],
+  ]
+  const request = activationExample(workspace === 'live' ? data.applications[0]?.id : undefined)
+  return <>
+    <div className="overview-grid">
+      <Card className="panel setup-card">
+        <div className="setup-content">
+          <div className="setup-heading">
+            <div><p className="eyebrow"><Flash size={18} />Get started</p><h2>Set up software licensing</h2></div>
+            <Button aria-expanded={guideOpen} aria-controls="setup-guide" onClick={() => {
+              localStorage.setItem('lc-guide', guideOpen ? 'hidden' : 'shown')
+              setGuideOpen(!guideOpen)
+            }}>{guideOpen ? 'Hide setup guide' : 'Show setup guide'}</Button>
+          </div>
+          {guideOpen && <div className="setup-detail" id="setup-guide">
+            <ol className="setup-steps">{steps.map(([Icon, title, description, done, action], index) => <li key={title}>
+              <span className={'step-marker' + (done ? ' completed' : '')} aria-label={done ? 'Complete' : 'Pending'}>{done ? <Check size={19} /> : index + 1}</span>
+              <button onClick={() => action()}><span className="step-icon"><Icon size={21} /></span><span><strong>{title}</strong><small>{description}</small></span></button>
+            </li>)}</ol>
+            <section className="request-preview" aria-label="Activation request">
+              <div className="request-heading"><span className="panel-title-icon"><CodeXml size={20} /></span><div><h3>First activation</h3><p>POST /api/activate</p></div><IconButton icon={Copy} label="Copy activation example" onClick={() => copy(request)} /></div>
+              <pre tabIndex={0}>{'{\n  "appId": "YOUR_APP_ID",\n  "key": "LICENSE_KEY",\n  "deviceId": "DEVICE_ID"\n}'}</pre>
+              <div className="request-status"><span><ShieldCheck size={20} />Device binding</span><strong>Enabled</strong></div>
+            </section>
+          </div>}
+        </div>
+      </Card>
+      <Card className="panel quick-actions">
+        <PanelTitle icon={Flash}>Quick actions</PanelTitle>
+        {quickActions.map(([Icon, title, description, action]) => <button className="quick-link" key={title} onClick={action}>
+          <span className="step-icon"><Icon size={22} /></span><span><strong>{title}</strong><small>{description}</small></span>
+        </button>)}
+      </Card>
+    </div>
+    <Card className="panel usage-overview">
+      <div className="panel-heading"><div><PanelTitle icon={LayoutDashboard}>Usage overview</PanelTitle><p>License coverage across this workspace</p></div><Button onClick={() => go('dashboard')}>View dashboard</Button></div>
+      <LicenseMetrics data={data} go={go} filter={filter} />
+    </Card>
+    <div className="overview-grid">
+      <RecentLicenses data={data} open={open} filter={filter} />
+      <RecentActivity data={data} go={go} />
+    </div>
+  </>
+}
+
+function Dashboard({ data, go, filter }) {
+  return <>
+    <LicenseMetrics data={data} go={go} filter={filter} />
+    <ActivationChart events={data.events} />
+    <RecentActivity data={data} go={go} />
   </>
 }
 
@@ -275,12 +359,7 @@ function Devices({ data, open }) {
 function Integration({ applications, copy }) {
   const [selected, setSelected] = useState('')
   const id = selected || applications[0]?.id || 'YOUR_APP_ID'
-  const snippet = [
-    'curl ' + location.origin + '/api/activate \\',
-    "  -H 'Content-Type: application/json' \\",
-    '  -H "OAI-Sites-Authorization: Bearer $SITES_SERVICE_TOKEN" \\',
-    "  -d '" + JSON.stringify({ appId: id, key: 'YOUR_LICENSE_KEY', deviceId: 'YOUR_DEVICE_ID' }) + "'",
-  ].join('\n')
+  const snippet = activationExample(id)
   return <div className="integration-grid">
     <Card className="integration-card"><h2>Activate a device</h2>
       <p>Call <code>POST /api/activate</code> when the customer enters a key. Timed licenses start on first activation and the device counts toward the license limit.</p>
@@ -306,6 +385,7 @@ function App() {
   const [loaded, setLoaded] = useState(false)
   const [account, setAccount] = useState('Administrator')
   const [menu, setMenu] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('lc-sidebar') === 'compact')
   const [modal, setModal] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -320,24 +400,39 @@ function App() {
   const [reload, setReload] = useState(0)
   const workspaceMenu = useRef(null)
   const searchRef = useRef(null)
+  const focusSearch = useRef(false)
+  const contentRef = useRef(null)
+  const sidebarToggle = useRef(null)
 
   useEffect(() => {
     function onHash() { setPage(getPage()); setMenu(false) }
     function onKey(event) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        location.hash = 'licenses'
-        requestAnimationFrame(() => searchRef.current?.focus())
+        openSearch()
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        sidebarToggle.current?.click()
       }
     }
     window.addEventListener('hashchange', onHash)
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('keydown', onKey) }
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     localStorage.setItem('lc-theme', dark ? 'dark' : 'light')
   }, [dark])
+  useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0
+  }, [page, workspace])
+  useLayoutEffect(() => {
+    if (focusSearch.current && searchRef.current) {
+      focusSearch.current = false
+      searchRef.current.focus()
+    }
+  }, [page, loaded])
   useEffect(() => {
     const abort = new AbortController()
     localStorage.setItem('lc-workspace', workspace)
@@ -368,6 +463,23 @@ function App() {
     location.hash = next
     setPage(next)
     setMenu(false)
+  }
+  function openSearch() {
+    if (searchRef.current) {
+      searchRef.current.focus()
+      return
+    }
+    focusSearch.current = true
+    go('licenses')
+  }
+  function toggleSidebar() {
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      setMenu(!menu)
+    } else {
+      setCollapsed(!collapsed)
+      if (workspaceMenu.current) workspaceMenu.current.open = false
+      localStorage.setItem('lc-sidebar', collapsed ? 'expanded' : 'compact')
+    }
   }
   function open(next) {
     setError('')
@@ -441,49 +553,53 @@ function App() {
   const close = () => { if (!busy) setModal(null) }
   const workspaceName = workspace === 'sample' ? 'Sandbox' : 'Live workspace'
 
-  return <div className={'shell ' + (menu ? 'menu-open' : '')}>
+  return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
+    <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
     <header className="topbar">
-      <div className="top-left"><IconButton icon={PanelLeft} label={menu ? 'Close navigation' : 'Toggle navigation'} onClick={() => setMenu(!menu)} /><a className="brand" href="#dashboard">
-        <span className="brand-mark"><ShieldCheck size={20} strokeWidth={2.2} /></span><strong>License Console</strong></a>
+      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" onClick={toggleSidebar}><PanelLeft size={23} /></button><a className="brand" href="#overview">
+        <span className="brand-mark" aria-hidden="true">LC</span><strong>License Console</strong></a>
       </div>
       <div className="top-right">
-        <button className="top-search" onClick={() => { go('licenses'); requestAnimationFrame(() => searchRef.current?.focus()) }}><Search size={15} /><span>Search licenses</span><kbd>Ctrl K</kbd></button>
-        <IconButton icon={dark ? Sun : Moon} label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setDark(!dark)} />
-        <div className="header-divider" />
-        <span className="avatar" title={account}>{account.charAt(0).toUpperCase()}</span>
+        <nav className="top-navigation" aria-label="Top navigation">
+          <a href="#overview">Console</a><a href="#api">Integration guide</a><button onClick={() => open({ kind: 'about' })}>About</button>
+        </nav>
+        <button className="top-search" aria-label="Search licenses" onClick={openSearch}><Search size={19} /><span>Search licenses</span><kbd>Ctrl K</kbd></button>
+        <IconButton icon={Palette} label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setDark(!dark)} />
+        <button className="avatar" aria-label="Account" title={account} onClick={() => open({ kind: 'account' })}>{account.charAt(0).toUpperCase()}</button>
       </div>
     </header>
-    <aside className="sidebar">
+    <aside className="sidebar" id="console-sidebar">
       <details className="workspace-picker" ref={workspaceMenu}>
-        <summary><span className="workspace-icon"><Package size={17} /></span><span><strong>{workspaceName}</strong><small>{workspace === 'sample' ? 'Example data' : 'Production licenses'}</small></span><ChevronsUpDown size={14} /></summary>
+        <summary title="Switch workspace" aria-label={'Switch workspace, ' + workspaceName}><span className="workspace-icon"><Package size={22} /></span><span className="workspace-text"><strong>{workspaceName}</strong><small>{workspace === 'sample' ? 'Example data' : 'Production licenses'}</small></span><ChevronsUpDown size={17} /></summary>
         <div className="workspace-options">
           {['sample', 'live'].map(value => <button disabled={busy} key={value} onClick={() => chooseWorkspace(value)}>{value === 'live' ? 'Live workspace' : 'Sandbox'} {workspace === value && <Check size={15} />}</button>)}
         </div>
       </details>
       <nav aria-label="Console">
         {navigation.map(([group, items]) => <div className="nav-group" key={group}><span>{group}</span>{items.map(([id, label, Icon]) =>
-          <a href={'#' + id} onClick={() => setMenu(false)} aria-current={page === id ? 'page' : undefined} key={id}><Icon size={17} />{label}</a>
+          <a href={'#' + id} aria-label={label} title={label} onClick={() => setMenu(false)} aria-current={page === id ? 'page' : undefined} key={id}><Icon size={22} /><span>{label}</span></a>
         )}</div>)}
       </nav>
-      <div className="sidebar-foot"><a href="#api"><BookOpen size={17} />Integration guide</a><button onClick={() => open({ kind: 'about' })}><CircleHelp size={17} />About this console</button></div>
+      <div className="sidebar-foot"><button aria-label="About this console" title="About this console" onClick={() => open({ kind: 'about' })}><CircleHelp size={21} /><span>About this console</span></button></div>
     </aside>
     {menu && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMenu(false)} />}
-    <main>
-      <div className="breadcrumbs"><span>Console</span><ChevronRight size={13} /><strong>{pages[page]}</strong></div>
-      <div className="page-heading"><div><h1>{pages[page]}</h1><p>{stateDescriptions[page]}</p></div>
-        {loaded && <div className="page-actions">
-          {page === 'dashboard' && <Button onClick={() => go('activity')} icon={History}>View activity</Button>}
-          {page === 'licenses' && <Button onClick={() => issue(true)} icon={Upload}>Import</Button>}
-          {['dashboard', 'licenses'].includes(page) && <Button variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
-          {page === 'applications' && <Button variant="primary" icon={Plus} onClick={() => open({ kind: 'app' })}>New application</Button>}
-        </div>}
+    <main className="content-inset" id="console-content" ref={contentRef} tabIndex={-1}>
+      <div className="page-heading"><div><h1>{pages[page]}</h1>{page !== 'overview' && <p>{stateDescriptions[page]}</p>}</div>
+        <div className="page-actions" aria-busy={!loaded}>
+          {page === 'dashboard' && <Button disabled={!loaded} onClick={() => go('activity')} icon={History}>View activity</Button>}
+          {page === 'overview' && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
+          {page === 'licenses' && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
+          {page === 'licenses' && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
+          {page === 'applications' && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => open({ kind: 'app' })}>New application</Button>}
+        </div>
       </div>
       {loadError && <Card className="panel failed"><p role="alert">{loadError}</p><Button icon={RotateCcw} onClick={() => setReload(reload + 1)}>Retry</Button></Card>}
       {!loaded && !loadError && <Card className="panel loading" role="status">Loading workspace…</Card>}
-      {loaded && page === 'dashboard' && <Dashboard data={data} go={go} open={openLicense} filter={filterLicenses} />}
+      {loaded && page === 'overview' && <Overview data={data} go={go} open={openLicense} filter={filterLicenses} issue={issue} copy={copy} workspace={workspace} />}
+      {loaded && page === 'dashboard' && <Dashboard data={data} go={go} filter={filterLicenses} />}
       {loaded && page === 'licenses' && <Card className="panel">
         <div className="filters">
-          <label className="search-field"><Search size={16} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+          <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>
           <select aria-label="Application filter" className="control compact" value={appFilter} onChange={event => setAppFilter(event.target.value)}><option value="">All applications</option>{data.applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select>
           <select aria-label="Status filter" className="control compact" value={status} onChange={event => setStatus(event.target.value)}>{['All statuses', ...statuses].map(option => <option key={option}>{option}</option>)}</select>
           <Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>Export CSV</Button>
@@ -500,7 +616,7 @@ function App() {
         {events.length > logLimit && <div className="pagination"><Button onClick={() => setLogLimit(logLimit + 25)}>Load more</Button></div>}
       </Card>}
       {loaded && page === 'api' && <Integration applications={workspace === 'live' ? data.applications : []} copy={copy} />}
-      <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></footer>
+      {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></footer>}
     </main>
     {modal?.kind === 'app' && <Dialog title={modal.app ? 'Edit application' : 'New application'} description={modal.fromIssue ? 'Create an application before issuing a license.' : 'Set the application name and description.'} close={close}>
       {error && <p className="error" role="alert">{error}</p>}
@@ -520,9 +636,11 @@ function App() {
     {modal?.kind === 'about' && <Dialog title="About License Console" close={close}>
       <div className="about"><p>A licensing dashboard adapted from New API. Frontend design and development by New API contributors.</p>
         <p>New API © QuantumNous and contributors. This modified version is available under the GNU Affero General Public License v3.0 and is provided without warranty. You may redistribute it under the license terms.</p>
-        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a></div>
+        <p>UI glyphs are by Remix Icon and sourced from the ff0l icon library. These assets use the Remix Icon License v1.0.</p>
+        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/remix-icon-license.txt">Icon license</a></div>
       </div>
     </Dialog>}
+    {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p></Dialog>}
     {toast && <div className="toast" role="status"><CircleCheck size={18} />{toast}</div>}
   </div>
 }

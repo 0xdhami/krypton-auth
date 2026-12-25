@@ -2,14 +2,22 @@
 
 License Console is an adaptation of the New API web console at commit
 `4ad62ad84f00b8cefd7634b31d5367b698616291`. It reuses New API's theme and card
-components and replaces its gateway views with application, license, device,
-activity, and integration views. The new implementation uses React, Vite,
+components, follows the console's inset layout and overview, and replaces
+its gateway views with application, license, device, activity, and integration
+views. The new implementation uses React, Vite,
 Cloudflare Workers, and D1.
 
 Frontend design and development by New API contributors.
 [Original project](https://github.com/QuantumNous/new-api).
 See LICENSE and NOTICE for terms and attribution. This program is available
 under AGPLv3 and comes without warranty.
+
+The independent SVG UI assets in `public/` are Remix Icon glyphs from the
+[ff0l icon library](https://github.com/ff0l/ff0l-icon-library) at
+`9940204d6d5b818a3d875e6d885196317d9f43cd`. These assets retain the
+[Remix Icon License v1.0](public/remix-icon-license.txt). To regenerate them,
+pass the library's `icons/line/line.ttf` to `scripts/extract-icons.py` with
+Python and fontTools installed.
 
 ## Build
 

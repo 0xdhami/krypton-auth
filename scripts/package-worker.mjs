@@ -7,13 +7,15 @@ const sourceArchive = 'frontend/source.tar.gz'
 execFileSync(process.platform === 'win32' ? 'tar.exe' : 'tar', [
   '-czf', sourceArchive, '.gitignore', 'LICENSE', 'NOTICE', 'README.md',
   'package.json', 'package-lock.json', 'index.html', 'vite.config.js',
-  'drizzle.config.js', 'db', 'drizzle', 'src', 'worker', 'scripts',
+  'drizzle.config.js', 'db', 'drizzle', 'src', 'worker', 'scripts', 'public',
 ], { stdio: 'inherit' })
 
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
   '.gz': 'application/gzip',
 }
