@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity, AppWindow, ArrowDownToLine, Check, ChevronLeft,
+  Activity, AppStack, AppWindow, ArrowDownToLine, Check, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
-  FileList, History, KeyRound, LayoutDashboard, Laptop, Package, Palette,
+  DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseCertificate, LicenseTicket, Package, Palette,
   PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
@@ -166,14 +166,14 @@ function LicenseMetrics({ data, go, filter }) {
   const devices = active.reduce((sum, license) => sum + license.devices.length, 0)
   const apps = data.applications.length
   const cards = [
-    ['Total licenses', data.licenses.length, KeyRound, 'blue', 'Across all applications', () => filter('All statuses')],
-    ['Active licenses', active.length, CircleCheck, 'emerald', 'Currently valid licenses', () => filter('Active')],
-    ['Applications', apps, AppWindow, 'violet', 'Products with licensing enabled', () => go('applications')],
-    ['Bound devices', devices, Laptop, 'blue', 'On active licenses', () => go('devices')],
+    ['Total licenses', data.licenses.length, LicenseTicket, 'Across all applications', () => filter('All statuses')],
+    ['Active licenses', active.length, LicenseCertificate, 'Currently valid licenses', () => filter('Active')],
+    ['Applications', apps, AppStack, 'Products with licensing enabled', () => go('applications')],
+    ['Bound devices', devices, DeviceChip, 'On active licenses', () => go('devices')],
   ]
-  return <div className="metrics">{cards.map(([label, count, Icon, color, detail, click]) =>
+  return <div className="metrics">{cards.map(([label, count, Icon, detail, click]) =>
     <button className="metric-button" key={label} onClick={click}>
-      <div className="metric-top"><span>{label}</span><span className={'metric-icon ' + color}><Icon size={17} /></span></div>
+      <div className="metric-top"><span>{label}</span><span className="metric-icon"><Icon size={20} /></span></div>
       <strong>{fmt.format(count)}</strong><p>{detail}</p>
     </button>
   )}</div>
@@ -646,8 +646,8 @@ function App() {
     {modal?.kind === 'about' && <Dialog title="About License Console" close={close}>
       <div className="about"><p>A licensing dashboard adapted from New API. Frontend design and development by New API contributors.</p>
         <p>New API © QuantumNous and contributors. This modified version is available under the GNU Affero General Public License v3.0 and is provided without warranty. You may redistribute it under the license terms.</p>
-        <p>Inter is available under the SIL Open Font License. The interface uses supplied Helium Symbols and matching Remix Icon glyphs from the ff0l library under the Remix Icon License v1.0.</p>
-        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/remix-license.txt">Icon license</a><a href="/inter-license.txt">Font license</a></div>
+        <p>Inter is available under the SIL Open Font License. The interface uses Font Awesome Free solid icons from the ff0l library under CC BY 4.0.</p>
+        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/font-awesome-license.txt">Icon license</a><a href="/inter-license.txt">Font license</a></div>
       </div>
     </Dialog>}
     {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p></Dialog>}

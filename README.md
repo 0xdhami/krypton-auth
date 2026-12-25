@@ -12,13 +12,13 @@ Frontend design and development by New API contributors.
 See LICENSE and NOTICE for terms and attribution. This program is available
 under AGPLv3 and comes without warranty.
 
-The UI uses the supplied Inter 4.001 Regular and Helium Symbols fonts.
-Inter Semibold and matching Remix Icon v4.9 fills are sourced from the
+The UI uses the supplied Inter 4.001 Book and Semibold faces, converted to
+WOFF2. Additional glyphs fall back to the same Inter release with broader
+language coverage. Font Awesome 7.3.0 icons were selected from the
 [ff0l icon library](https://github.com/ff0l/ff0l-icon-library) at
-`9940204d6d5b818a3d875e6d885196317d9f43cd`. The text fonts were subset and
-converted to WOFF2. The selected icon outlines were converted to SVG symbols.
-These separate assets retain the [Remix Icon License v1.0](public/remix-license.txt)
-and the [SIL Open Font License](public/inter-license.txt).
+`9940204d6d5b818a3d875e6d885196317d9f43cd`. The selected outlines match the
+Free solid release and are served as SVG symbols under [CC BY 4.0](public/font-awesome-license.txt).
+The text faces retain the [SIL Open Font License](public/inter-license.txt).
 
 ## Build
 
