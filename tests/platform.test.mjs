@@ -40,9 +40,9 @@ function fixture() {
   }
   const env = { DB: db, BUCKET: bucket, CONSOLE_OWNER_EMAIL: owner, CONSOLE_VAULT_KEY: 'a1'.repeat(32), CONSOLE_WEBHOOK_HOSTS: 'receiver.example.test' }
 
-  async function call(path, { body, raw, signedHeaders = {}, expected = 200, email = owner, token, cookie, method, binary, background = false } = {}) {
+  async function call(path, { body, raw, signedHeaders = {}, expected = 200, email = owner, identity = email, token, cookie, method, binary, background = false } = {}) {
     const headers = { origin, 'CF-Connecting-IP': '192.0.2.10', ...signedHeaders }
-    if (email) Object.assign(headers, { 'oai-authenticated-user-id': email, 'oai-authenticated-user-email': email })
+    if (email) Object.assign(headers, { 'oai-authenticated-user-id': identity, 'oai-authenticated-user-email': email })
     if (cookie) headers.Cookie = cookie
     if (token) headers.Authorization = 'Bearer ' + token
     if (body || raw) headers['Content-Type'] = 'application/json'
@@ -69,8 +69,21 @@ function fixture() {
   const createApp = async name => (await manage('create-app', { name })).data.applications.find(app => app.name === name).id
   const issue = async (appId, options = {}) => (await manage('generate', { appId, days: 30, count: 1, limit: 1, ...options })).result.keys[0]
   const portal = (kind, operation, body, cookie, expected = 200) => call('/api/portal/' + kind + '/' + operation, { body, cookie, expected, email: null })
-  return { call, manage, issue, createApp, portal, sqlite }
+  return { call, manage, issue, createApp, portal, sqlite, env }
 }
+
+test('owner access can be bound to the browser account across email changes', async () => {
+  const { call, env } = fixture()
+  const identity = 'fixture-site-account'
+  const email = 'browser@example.test'
+  const denied = await call('/api/workspace', { identity, email, expected: 403 })
+  assert.deepEqual(denied.accountAccess, { email, reference: 'LC-' + Buffer.from(identity).toString('base64url') })
+  assert.equal((await call('/api/workspace', { email: null, expected: 401 })).accountAccess, undefined)
+  env.CONSOLE_OWNER_SITE_ID = identity
+  assert.equal((await call('/api/workspace', { identity, email })).role, 'owner')
+  assert.equal((await call('/api/workspace', { identity, email: 'changed@example.test' })).role, 'owner')
+  await call('/api/workspace', { expected: 403 })
+})
 
 test('owner, scoped viewer and manager access are enforced on the server', async () => {
   const { call, manage, issue, createApp } = fixture()

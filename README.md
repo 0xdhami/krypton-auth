@@ -33,7 +33,10 @@ Set `CONSOLE_OWNER_EMAIL` to the verified email address of the Sites owner
 and `CONSOLE_VAULT_KEY` to a separately generated 32-byte random key in
 hexadecimal. Store both in Sites environment settings. Do not put values
 in source. Console access uses Sites identity plus application-scoped
-workspace grants. Viewers receive masked license keys, managers can
+workspace grants. An optional `CONSOLE_OWNER_SITE_ID` secret binds owner
+access to a specific authenticated Sites account and takes precedence over
+the email setting. Access refusals show the caller their account reference
+so a Sites owner can confirm and bind the correct account. Viewers receive masked license keys, managers can
 operate their granted apps, and owner-only operations require the owner.
 
 Customers and resellers authenticate separately with scoped, expiring

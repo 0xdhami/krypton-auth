@@ -21,9 +21,19 @@ export function accessFor(data, request, env) {
   const identity = request.headers.get('oai-authenticated-user-id')
   const email = emailOf(request.headers.get('oai-authenticated-user-email'))
   if (!identity || !email) throw new HttpError(401, 'Sign in with ChatGPT to open the console.')
-  if (email === emailOf(env.CONSOLE_OWNER_EMAIL)) return { email, role: 'owner' }
+  const ownerId = env.CONSOLE_OWNER_SITE_ID?.trim()
+  const isOwner = ownerId ? equal(identity, ownerId) : email === emailOf(env.CONSOLE_OWNER_EMAIL)
+  if (isOwner) return { email, role: 'owner' }
   const member = rows(data).members.find(item => item.email === email && item.enabled)
-  if (!member) throw new HttpError(403, 'Your account is not on the console team.')
+  if (!member) {
+    const error = new HttpError(403, 'Your account is not on the console team.')
+    const bytes = new TextEncoder().encode(identity)
+    if (bytes.length <= 512) {
+      const reference = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+      error.accountAccess = { email, reference: 'LC-' + reference }
+    }
+    throw error
+  }
   return member
 }
 

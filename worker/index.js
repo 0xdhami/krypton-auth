@@ -845,7 +845,9 @@ export default {
       throw new HttpError(404, 'Endpoint not found.')
     } catch (error) {
       if (!(error instanceof HttpError)) console.error('License Console route failed', error.name)
-      return json({ error: error instanceof HttpError ? error.message : 'Unable to complete this request.', valid: false }, error.status || 500)
+      const result = { error: error instanceof HttpError ? error.message : 'Unable to complete this request.', valid: false }
+      if (pathname === '/api/workspace' && method === 'GET' && error.accountAccess) result.accountAccess = error.accountAccess
+      return json(result, error.status || 500)
     }
   },
 }

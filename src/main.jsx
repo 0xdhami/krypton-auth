@@ -444,6 +444,7 @@ function App() {
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [loginRequired, setLoginRequired] = useState(false)
+  const [accountAccess, setAccountAccess] = useState(null)
   const [role, setRole] = useState('')
   const [grants, setGrants] = useState(null)
   const [selected, setSelected] = useState([])
@@ -496,16 +497,21 @@ function App() {
     setLoaded(false)
     setLoadError('')
     setLoginRequired(false)
+    setAccountAccess(null)
     setData(emptyWorkspace())
     fetch('/api/workspace?workspace=' + workspace, { signal: abort.signal })
       .then(async response => {
         const result = await response.json()
+        if (abort.signal.aborted) return
         if (response.status === 401) setLoginRequired(true)
         if (response.status === 403 && workspace === 'sample') {
           setWorkspace('live')
           return
         }
-        if (!response.ok) throw new Error(result.error)
+        if (!response.ok) {
+          setAccountAccess(result.accountAccess || null)
+          throw new Error(result.error)
+        }
         setData(result.data)
         setAccount(result.account)
         setRole(result.role)
@@ -665,9 +671,21 @@ function App() {
           {page === 'applications' && role === 'owner' && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => open({ kind: 'app' })}>New application</Button>}
         </div>
       </div>
-      {loadError && <Card className="panel failed"><p role="alert">{loadError}</p>{loginRequired
-        ? <a className="btn btn-primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a>
-        : <Button icon={RotateCcw} onClick={() => setReload(reload + 1)}>Retry</Button>}
+      {loadError && <Card className="panel failed"><p role="alert">{loadError}</p>
+        {accountAccess && <p>Signed in as <strong>{accountAccess.email}</strong></p>}
+        <div className="actions">{loginRequired
+          ? <a className="btn btn-primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a>
+          : <Button icon={RotateCcw} onClick={() => setReload(reload + 1)}>Retry</Button>}
+          {accountAccess && <a className="btn btn-outline" href="/signout-with-chatgpt?return_to=%2F" target="_top">Switch ChatGPT account</a>}
+        </div>
+        {accountAccess && <details>
+          <summary>Account access reference</summary>
+          <p>Share this reference with the Site owner to request access.</p>
+          <div className="actions">
+            <input className="control mono" aria-label="Account access reference" readOnly value={accountAccess.reference} onFocus={event => event.currentTarget.select()} />
+            <Button icon={Copy} onClick={() => copy(accountAccess.reference)}>Copy reference</Button>
+          </div>
+        </details>}
         <div className="actions"><a className="btn btn-outline" href="/?portal=customer">Customer portal</a><a className="btn btn-outline" href="/?portal=reseller">Reseller portal</a></div>
       </Card>}
       {!loaded && !loadError && <LoadingView page={page} />}
