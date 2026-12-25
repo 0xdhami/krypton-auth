@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity, AppWindow, ArrowDownToLine, BookOpen, Check, ChevronDown, ChevronLeft,
+  AppWindow, ArrowDownToLine, BookOpen, Check, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
-  History, KeyRound, LayoutDashboard, Laptop, Menu, Moon, Package, PanelLeft,
+  History, KeyRound, LayoutDashboard, Laptop, Moon, Package, PanelLeft,
   Plus, RotateCcw, Search, ShieldCheck, Sun, Upload, X,
 } from 'lucide-react'
 import { Card } from './upstream/card'
@@ -43,7 +43,7 @@ function relative(time) {
 }
 
 function Button({ children, variant = 'outline', icon: Icon, ...props }) {
-  return <button type="button" className={'btn ' + variant} {...props}>{Icon && <Icon size={16} />}{children}</button>
+  return <button type="button" className={'btn btn-' + variant} {...props}>{Icon && <Icon size={16} />}{children}</button>
 }
 
 function IconButton({ label, icon: Icon, ...props }) {

@@ -83,12 +83,12 @@ main { margin-left: var(--sidebar-width); padding: 24px 28px 0; min-height: calc
 .page-heading p { font-size: 15px; color: var(--muted-foreground); margin-top: 7px; }
 .page-actions, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .btn { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--outline); border-radius: 8px; padding: 6px 12px; font-size: 14px; font-weight: 640; white-space: nowrap; background: var(--background); color: var(--foreground); }
-.btn.outline:hover:not(:disabled) { background: var(--muted); }
-.btn.primary { color: #fff; background: var(--primary); border-color: var(--primary); }
-.btn.primary:hover:not(:disabled) { filter: brightness(.92); }
-.btn.danger { color: white; background: #b42318; border-color: #b42318; }
-.btn.danger-text { color: #b42318; }
-.dark .btn.danger-text { color: #fda29b; }
+.btn-outline:hover:not(:disabled) { background: var(--muted); }
+.btn-primary { color: #fff; background: var(--primary); border-color: var(--primary); }
+.btn-primary:hover:not(:disabled) { filter: brightness(.92); }
+.btn-danger { color: white; background: #b42318; border-color: #b42318; }
+.btn-danger-text { color: #b42318; }
+.dark .btn-danger-text { color: #fda29b; }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-bottom: 18px; }
 .metric, .panel { padding: 0; gap: 0; border: 1px solid var(--outline); border-radius: 12px; box-shadow: 0 1px 2px #10182808; }
 .metric-button { display: block; padding: 15px 16px 14px; width: 100%; text-align: left; }
@@ -130,7 +130,7 @@ select.control { appearance: none; padding-right: 30px; background-image: url("d
 .event-main div { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .event-main div span { margin: 0 2px; }
 .event-row time { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { position: relative; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
 th, td { padding: 9px 14px; border-top: 1px solid var(--outline); font-size: 14px; }
 th:first-child, td:first-child { padding-left: 17px; }
@@ -199,7 +199,7 @@ textarea.control { width: 100%; resize: vertical; }
 .confirm { margin-top: 8px; }
 .confirm p { margin-bottom: 8px; }
 .confirm .btn { margin-right: 7px; }
-.actions + .danger-text { margin-top: 10px; }
+.actions + .btn-danger-text { margin-top: 10px; }
 .error { padding: 9px; background: #fff0ef; color: #b42318; border-radius: 7px; margin-bottom: 12px; font-size: 14px; }
 .about p + p { margin-top: 10px; }
 .legal-links { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; margin-top: 15px; }
