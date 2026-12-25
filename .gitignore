@@ -3,4 +3,5 @@ dist/
 frontend/
 .wrangler/
 .env*
+!.env.example
 *.tar.gz

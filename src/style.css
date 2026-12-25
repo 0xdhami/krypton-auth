@@ -382,6 +382,24 @@ textarea.control { width: 100%; resize: vertical; }
 .toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 20; display: flex; align-items: center; gap: .5rem; max-width: calc(100% - 2rem); padding: .75rem 1rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--card); color: var(--foreground); font-size: .9375rem; }
 .toast svg { color: var(--positive); }
 
+.platform-form { display: grid; gap: .75rem; padding: 1rem 1.25rem; }
+.platform-form h3 { font-size: 1rem; font-weight: 600; }
+.platform-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+.platform-fields .field { margin-bottom: 0; }
+.platform-fields .field:has(textarea) { grid-column: 1 / -1; }
+.check-field { flex-direction: row; align-self: center; align-items: center; gap: .5rem; min-height: 2.5rem; }
+input[type="checkbox"] { accent-color: var(--primary-bg); }
+.platform-metrics { margin: 0 1.25rem 1.25rem; }
+.platform-messages > div { padding: .75rem .25rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.platform-messages time { margin-inline-start: .75rem; color: var(--meta); font-size: .8125rem; }
+.platform-messages p { margin-top: .25rem; white-space: pre-wrap; color: var(--muted-foreground); }
+.portal-shell { min-height: 100svh; background: var(--background); }
+.portal-shell .topbar { min-height: var(--topbar-height); border-bottom: 1px solid var(--line); }
+.portal-main { width: min(100%, 64rem); margin: 0 auto; padding: 0 1rem 2rem; }
+.portal-notice { color: var(--positive); margin-bottom: .75rem; }
+.portal-main > .panel { max-width: 36rem; }
+.nav-group:last-child { margin-bottom: .5rem; }
+
 @media (min-width: 48rem) {
   .compact-sidebar { --sidebar-width: 4rem; }
   .compact-sidebar .sidebar { padding-inline: .5rem; }

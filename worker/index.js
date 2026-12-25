@@ -1,47 +1,53 @@
 import { emptyWorkspace, sampleWorkspace, statusOf, DAY } from '../src/model.js'
 import assets from 'virtual:assets'
+import { HttpError, digest, equal, integer, json, mask, randomToken, rateLimit, short } from './http.js'
+import {
+  acceptOrder, accessFor, applyPolicy, authorize, contextFor, createSession, getRecord, platformAction,
+  portalAccount, portalAction, portalCredentials, portalView, prepareAction, prepareWorkspace,
+  inRollout, recordRefusal, registerCustomer, sessionState, startPortalSession, workspaceView,
+} from './platform.js'
+import { deliverDue, enqueueEvent, prepareWebhook, webhookAction } from './webhooks.js'
 
 const MAX_LICENCES = 10_000
 const MAX_EVENTS = 500
 const DAY_LIMIT = 3650
 
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
+function newKey(pattern) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const slots = pattern.match(/#/g)?.length || 0
+  if (slots < 24 || !/^[#A-Za-z0-9_-]{24,96}$/.test(pattern)) {
+    throw new HttpError(400, 'Use at least 24 # symbols in a key pattern, with letters, numbers, dashes or underscores.')
   }
+  const random = crypto.getRandomValues(new Uint8Array(slots))
+  let index = 0
+  return pattern.replaceAll('#', () => alphabet[random[index++] & 31])
 }
 
-function json(body, status = 200) {
-  return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
-}
-
-const short = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
-const mask = key => key.slice(0, 8) + '…'
-
-function integer(value, min, max, label) {
-  const parsed = Number(value)
-  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-    throw new HttpError(400, label + ' must be between ' + min + ' and ' + max + '.')
-  }
-  return parsed
-}
-
-function newKey() {
-  const random = crypto.getRandomValues(new Uint8Array(16))
-  const hex = Array.from(random, number => number.toString(16).padStart(2, '0')).join('').toUpperCase()
-  return 'LIC-' + hex.match(/.{8}/g).join('-')
-}
-
-function addEvent(data, type, appId, detail, time, licenseId = null) {
-  data.events.unshift({ id: crypto.randomUUID(), type, appId, detail, time, licenseId })
+function addEvent(data, type, appId, detail, time, licenseId = null, actor = null) {
+  const event = { id: crypto.randomUUID(), type, appId, detail, time, licenseId, actor }
+  data.events.unshift(event)
+  enqueueEvent(data, event)
   data.events.length = Math.min(data.events.length, MAX_EVENTS)
 }
 
 async function readWorkspace(db, id) {
   const row = await db.prepare('SELECT revision, data FROM workspaces WHERE id = ?').bind(id).first()
-  if (row) return { revision: row.revision, data: JSON.parse(row.data) }
-  return { revision: 0, data: id === 'sample' ? sampleWorkspace() : emptyWorkspace() }
+  if (row) return { revision: row.revision, data: prepareWorkspace(JSON.parse(row.data)) }
+  const data = prepareWorkspace(id === 'sample' ? sampleWorkspace() : emptyWorkspace())
+  if (id === 'sample') {
+    const now = Date.now()
+    const active = data.licenses.filter(key => statusOf(key, now) === 'Active')
+    data.platform.sessions = active.slice(0, 5).map((key, index) => ({
+      id: 'demo-session-' + index, appId: key.appId, licenseId: key.id, deviceId: key.devices[0].id,
+      country: ['US', 'CA', 'DE'][index % 3], ip: '192.0.2.' + (10 + index),
+      createdAt: now - (index + 2) * 240_000, last: now - index * 33_000, endedAt: index === 4 ? now - 60_000 : null,
+    }))
+    data.platform.resets = active.slice(0, 2).map((key, index) => ({
+      id: 'demo-reset-' + index, appId: key.appId, licenseId: key.id, deviceId: key.devices[0].id,
+      status: index ? 'Rejected' : 'Waiting', createdAt: now - (index + 1) * 3_600_000,
+    }))
+  }
+  return { revision: 0, data }
 }
 
 async function updateWorkspace(db, id, edit) {
@@ -64,7 +70,7 @@ function findApp(data, id) {
   return app
 }
 
-function manage(data, payload) {
+function manage(data, payload, actor = null) {
   const { action } = payload
   const now = Date.now()
   if (action === 'create-app' || action === 'edit-app') {
@@ -74,19 +80,21 @@ function manage(data, payload) {
     if (action === 'edit-app') {
       const app = findApp(data, payload.id)
       Object.assign(app, { name, description })
-      addEvent(data, 'Application updated', app.id, app.name, now)
+      addEvent(data, 'Application updated', app.id, app.name, now, null, actor)
       return
     }
     if (data.applications.length >= 500) throw new HttpError(409, 'This workspace has reached its application limit.')
     const colors = ['blue', 'violet', 'emerald']
     const app = { id: crypto.randomUUID(), name, description, color: colors[data.applications.length % colors.length], createdAt: now }
     data.applications.push(app)
-    addEvent(data, 'Application created', app.id, app.name, now)
+    addEvent(data, 'Application created', app.id, app.name, now, null, actor)
     return
   }
   if (action === 'generate' || action === 'import') {
     const app = findApp(data, payload.appId)
     const days = integer(payload.days, 0, DAY_LIMIT, 'Duration in days')
+    const duration = payload.units && days ? days * ({ hours: 3_600_000, days: DAY, weeks: 7 * DAY, months: 30 * DAY }[payload.units] || DAY) : days * DAY
+    if (duration > DAY_LIMIT * DAY) throw new HttpError(400, 'License duration exceeds the limit.')
     const limit = integer(payload.limit, 1, 100, 'Device limit')
     const note = short(payload.note, 240)
     const existing = new Set(data.licenses.map(license => license.key))
@@ -97,7 +105,9 @@ function manage(data, payload) {
         throw new HttpError(400, 'Provide 1–1,000 keys, each 8–128 letters, numbers, dashes, or underscores.')
       }
     } else {
-      candidates = Array.from({ length: integer(payload.count, 1, 50, 'Quantity') }, newKey)
+      const pattern = payload.format === 'custom' ? short(payload.pattern, 96) :
+        payload.format === 'application' && app.keyPattern ? app.keyPattern : 'LIC-########-########-########'
+      candidates = Array.from({ length: integer(payload.count, 1, 50, 'Quantity') }, () => newKey(pattern))
     }
     const keys = []
     for (const key of candidates) {
@@ -107,11 +117,11 @@ function manage(data, payload) {
     }
     if (data.licenses.length + keys.length > MAX_LICENCES) throw new HttpError(409, 'This workspace has reached its license limit.')
     const added = keys.map(key => ({
-      id: crypto.randomUUID(), key, appId: app.id, note, duration: days ? days * DAY : null,
+      id: crypto.randomUUID(), key, appId: app.id, note, duration: duration || null, issuer: actor,
       limit, createdAt: now, activatedAt: null, expiresAt: null, banned: false, pausedAt: null, devices: [],
     }))
     data.licenses.unshift(...added)
-    if (keys.length) addEvent(data, action === 'import' ? 'Licenses imported' : 'License issued', app.id, keys.length + (keys.length === 1 ? ' license' : ' licenses'), now)
+    if (keys.length) addEvent(data, action === 'import' ? 'Licenses imported' : 'License issued', app.id, keys.length + (keys.length === 1 ? ' license' : ' licenses'), now, null, actor)
     return { keys, skipped: candidates.length - keys.length }
   }
 
@@ -119,6 +129,11 @@ function manage(data, payload) {
   if (!license) throw new HttpError(404, 'License not found.')
   let event
   switch (action) {
+    case 'edit-license':
+      license.note = short(payload.note, 240)
+      license.limit = integer(payload.limit, Math.max(1, license.devices.length), 100, 'Device limit')
+      event = 'License edited'
+      break
     case 'pause':
       if (!license.pausedAt) license.pausedAt = now
       event = 'License paused'
@@ -142,11 +157,12 @@ function manage(data, payload) {
       event = 'Device removed'
       break
     case 'extend': {
-      const extension = integer(payload.days, 1, DAY_LIMIT, 'Days to add') * DAY
+      const extension = integer(payload.days, -DAY_LIMIT, DAY_LIMIT, 'Time adjustment in days') * DAY
       if (!license.duration) throw new HttpError(400, 'This is a lifetime license.')
-      if (!license.activatedAt) license.duration += extension
-      else license.expiresAt = Math.max(license.pausedAt || now, license.expiresAt) + extension
-      event = 'License extended'
+      if (!extension) throw new HttpError(400, 'Enter a nonzero time adjustment.')
+      if (!license.activatedAt) license.duration = Math.max(3_600_000, license.duration + extension)
+      else license.expiresAt = (extension > 0 ? Math.max(license.pausedAt || now, license.expiresAt) : license.expiresAt) + extension
+      event = extension > 0 ? 'License extended' : 'License time reduced'
       break
     }
     case 'delete':
@@ -156,7 +172,12 @@ function manage(data, payload) {
     default:
       throw new HttpError(400, 'Unknown action.')
   }
-  addEvent(data, event, license.appId, mask(license.key), now, license.id)
+  if (['ban', 'reset', 'pause', 'delete', 'detach'].includes(action)) {
+    for (const session of data.platform.sessions) {
+      if (session.licenseId === license.id && (action !== 'detach' || session.deviceId === payload.deviceId)) session.endedAt = now
+    }
+  }
+  addEvent(data, event, license.appId, mask(license.key), now, license.id, actor)
 }
 
 function checkLicense(data, payload, activate) {
@@ -208,39 +229,405 @@ async function readPayload(request) {
   throw new HttpError(400, 'Send a JSON object.')
 }
 
+const standardActions = new Set(['create-app', 'edit-app', 'generate', 'import', 'edit-license', 'pause', 'resume', 'ban', 'unban', 'reset', 'detach', 'extend', 'delete'])
+
+function manageAuthorized(data, payload, access) {
+  if (payload.action?.startsWith('webhook-')) return webhookAction(data, payload, access)
+  if (payload.action === 'review-approve' || payload.action === 'review-reject') {
+    if (access.role !== 'owner') throw new HttpError(403, 'Only the owner can decide assistant requests.')
+    const review = getRecord(data.platform.reviews, payload.id, 'Review')
+    if (review.state !== 'Pending' || review.expiresAt <= Date.now()) throw new HttpError(409, 'The request was decided or expired.')
+    const requester = review.actor === access.email ? access : data.platform.members.find(member => member.email === review.actor && member.enabled)
+    if (payload.action === 'review-approve' && !requester) throw new HttpError(403, 'The requester no longer has team access.')
+    const result = payload.action === 'review-approve' ? manageAuthorized(data, review.command, requester) : {}
+    review.state = payload.action === 'review-approve' ? 'Approved' : 'Rejected'
+    review.decidedAt = Date.now()
+    addEvent(data, 'Assistant review ' + review.state.toLowerCase(), review.appId, review.command.action, review.decidedAt, null, access.email)
+    return result
+  }
+  if (payload.action === 'bulk') {
+    if (!Array.isArray(payload.ids) || payload.ids.length < 1 || payload.ids.length > 50 || !['pause', 'resume', 'ban', 'unban', 'reset', 'extend', 'delete'].includes(payload.operation)) {
+      throw new HttpError(400, 'Select 1–50 licenses and a supported action.')
+    }
+    for (const id of new Set(payload.ids)) manageAuthorized(data, { ...payload, action: payload.operation, id }, access)
+    return { count: new Set(payload.ids).size }
+  }
+  if (!standardActions.has(payload.action)) return platformAction(data, payload, access, addEvent)
+  let appId = payload.appId
+  if (payload.action === 'create-app') appId = null
+  else if (payload.action === 'edit-app') appId = getRecord(data.applications, payload.id, 'Application').id
+  else if (!['generate', 'import'].includes(payload.action)) appId = getRecord(data.licenses, payload.id, 'License').appId
+  authorize(access, appId, true)
+  return manage(data, payload, access.email)
+}
+
+const mcpTools = [
+  {
+    name: 'licensing_summary', description: 'Read counts for an authorized application, without customer records or license keys.',
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: 'object', properties: { appId: { type: 'string' } }, required: ['appId'], additionalProperties: false },
+  },
+  {
+    name: 'request_license_action', description: 'Queue a licensing change for explicit owner review. Does not execute the change.',
+    inputSchema: { type: 'object', properties: {
+      appId: { type: 'string' }, action: { enum: ['generate', 'extend', 'pause', 'reset', 'ban'] }, licenseId: { type: 'string' },
+      days: { type: 'integer', minimum: 0, maximum: DAY_LIMIT }, quantity: { type: 'integer', minimum: 1, maximum: 50 },
+      deviceLimit: { type: 'integer', minimum: 1, maximum: 100 },
+    }, required: ['appId', 'action'], additionalProperties: false },
+  },
+]
+
+async function mcpRoute(request, env) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
+  await rateLimit(env.DB, request, 'mcp', 80)
+  const rpc = await readPayload(request)
+  const reply = result => json({ jsonrpc: '2.0', id: rpc.id ?? null, result })
+  const failure = (code, message) => json({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code, message } })
+  if (rpc.jsonrpc !== '2.0') return failure(-32600, 'Invalid JSON-RPC request.')
+  if (rpc.method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} } })
+  if (rpc.method === 'tools/list') return reply({ tools: mcpTools })
+  if (rpc.method !== 'tools/call') return failure(-32601, 'Unknown method.')
+  const output = (record, isError = false) => reply({ isError, content: [{ type: 'text', text: JSON.stringify(record) }] })
+  try {
+    const args = rpc.params?.arguments ?? {}
+    const name = rpc.params?.name
+    const { data } = await readWorkspace(env.DB, 'live')
+    const access = accessFor(data, request, env)
+    const app = findApp(data, args.appId)
+    authorize(access, app.id, name === 'request_license_action')
+    if (name === 'licensing_summary') {
+      const keys = data.licenses.filter(item => item.appId === app.id)
+      return output({ app: app.name, appId: app.id, licenses: keys.length, active: keys.filter(item => statusOf(item) === 'Active').length,
+        online: data.platform.sessions.filter(item => item.appId === app.id && sessionState(data, item) === 'Live').length })
+    }
+    if (name !== 'request_license_action' || !['generate', 'extend', 'pause', 'reset', 'ban'].includes(args.action)) {
+      throw new HttpError(400, 'Unknown or unsupported tool action.')
+    }
+    let command
+    if (args.action === 'generate') command = {
+      action: 'generate', appId: app.id, days: integer(args.days ?? 30, 0, DAY_LIMIT, 'Duration'),
+      count: integer(args.quantity ?? 1, 1, 50, 'Quantity'), limit: integer(args.deviceLimit ?? 1, 1, 100, 'Device limit'),
+    }
+    else {
+      const license = getRecord(data.licenses, args.licenseId, 'License')
+      if (license.appId !== app.id) throw new HttpError(403, 'The license is outside the selected application.')
+      command = { action: args.action, id: license.id, ...(args.action === 'extend' ? { days: integer(args.days ?? 30, 1, DAY_LIMIT, 'Days') } : {}) }
+    }
+    const { result } = await updateWorkspace(env.DB, 'live', current => {
+      const actor = accessFor(current, request, env)
+      authorize(actor, app.id, true)
+      const now = Date.now()
+      const list = current.platform.reviews
+      if (list.length >= 250) {
+        const index = list.findLastIndex(item => item.state !== 'Pending' || item.expiresAt <= now)
+        if (index < 0) throw new HttpError(409, 'The owner review queue is full.')
+        list.splice(index, 1)
+      }
+      const review = { id: crypto.randomUUID(), appId: app.id, actor: actor.email, command, state: 'Pending', createdAt: now, expiresAt: now + 20 * 60_000 }
+      list.unshift(review)
+      addEvent(current, 'Assistant review requested', app.id, command.action, now, null, actor.email)
+      return review
+    })
+    return output({ reviewId: result.id, state: result.state, expiresAt: result.expiresAt })
+  } catch (error) {
+    return output({ error: error instanceof HttpError ? error.message : 'The tool request failed.' }, true)
+  }
+}
+
+const portalCookie = (kind, value, age) => ({
+  'Set-Cookie': 'lc_' + kind + '=' + value + '; Path=/api/portal/' + kind + '; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age,
+})
+
+function requestToken(request) {
+  return request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1] || ''
+}
+
+function sameOrigin(request, url) {
+  if (request.headers.get('origin') !== url.origin) throw new HttpError(403, 'Open the console or portal to make this change.')
+}
+
+async function portalRoute(request, env, url, kind, operation) {
+  const method = request.method
+  if (method === 'POST') sameOrigin(request, url)
+  await rateLimit(env.DB, request, 'portal:' + kind + ':' + operation.split('/')[0], ['register', 'login'].includes(operation) ? 10 : 90)
+  if (operation === 'register' && kind === 'customer' && method === 'POST') {
+    const raw = await readPayload(request)
+    const { data } = await readWorkspace(env.DB, 'live')
+    const app = findApp(data, raw.appId)
+    if (!app.registration || app.disabled) throw new HttpError(403, 'Registration is unavailable for this application.')
+    const payload = await prepareAction({ ...raw, action: 'customer-save' })
+    const ipHash = await digest((request.headers.get('CF-Connecting-IP') || 'local') + ':' + app.id)
+    await updateWorkspace(env.DB, 'live', current => registerCustomer(current, payload, ipHash, manage, addEvent))
+    return json({ registered: true }, 201)
+  }
+  if (operation === 'login' && method === 'POST') {
+    const payload = await readPayload(request)
+    const { data } = await readWorkspace(env.DB, 'live')
+    const account = await portalCredentials(data, kind, payload)
+    const token = randomToken()
+    const tokenHash = await digest(token)
+    await updateWorkspace(env.DB, 'live', current => startPortalSession(current, kind, account, tokenHash))
+    return json({ signedIn: true }, 200, portalCookie(kind, token, 28800))
+  }
+  const token = request.headers.get('Cookie')?.split(/;\s*/).find(cookie => cookie.startsWith('lc_' + kind + '='))?.split('=')[1]
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) throw new HttpError(401, 'Sign in to the portal.')
+  const tokenHash = await digest(token)
+  if (operation === 'logout' && method === 'POST') {
+    await updateWorkspace(env.DB, 'live', data => {
+      data.platform.portalSessions = data.platform.portalSessions.filter(session => session.tokenHash !== tokenHash)
+    })
+    return json({ signedIn: false }, 200, portalCookie(kind, '', 0))
+  }
+  if (operation === 'view' && method === 'GET') {
+    const { data } = await readWorkspace(env.DB, 'live')
+    return json(portalView(data, kind, portalAccount(data, kind, tokenHash)))
+  }
+  if (operation.startsWith('download/') && kind === 'customer' && method === 'GET') {
+    const id = operation.slice('download/'.length)
+    const { data } = await readWorkspace(env.DB, 'live')
+    const account = portalAccount(data, kind, tokenHash)
+    const release = getRecord(data.platform.releases, id, 'Release')
+    const app = findApp(data, account.appId)
+    if (app.disabled || release.appId !== account.appId || release.status !== 'Published' || !inRollout(release, account.id)
+      || !data.licenses.some(license => license.customerId === account.id && license.appId === account.appId && statusOf(license) === 'Active')) {
+      throw new HttpError(403, 'This release is unavailable to your account.')
+    }
+    const object = env.BUCKET && release.storageKey && await env.BUCKET.get(release.storageKey)
+    if (!object) throw new HttpError(404, 'Release ZIP not found.')
+    await updateWorkspace(env.DB, 'live', current => {
+      const record = current.platform.releases.find(item => item.id === id)
+      if (record) record.downloads = (record.downloads || 0) + 1
+    })
+    return new Response(object.body, { headers: {
+      'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="release-' + release.version + '.zip"',
+      'Content-Length': String(object.size), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    } })
+  }
+  if (operation === 'action' && method === 'POST') {
+    const payload = await readPayload(request)
+    if (payload.action === 'redeem-addon') payload.keyHash = await digest(short(payload.key, 128))
+    const { data, result } = await updateWorkspace(env.DB, 'live', current => {
+      const account = portalAccount(current, kind, tokenHash)
+      return portalAction(current, kind, account, payload, manage, addEvent)
+    })
+    return json({ view: portalView(data, kind, portalAccount(data, kind, tokenHash)), result })
+  }
+  throw new HttpError(404, 'Portal endpoint not found.')
+}
+
+async function uploadRelease(request, url, env, id) {
+  if (!env.BUCKET) throw new HttpError(503, 'Release file storage is unavailable.')
+  sameOrigin(request, url)
+  await rateLimit(env.DB, request, 'upload', 12)
+  const { data } = await readWorkspace(env.DB, 'live')
+  const access = accessFor(data, request, env)
+  const release = getRecord(data.platform.releases, id, 'Release')
+  authorize(access, release.appId, true)
+  if (release.status !== 'Draft') throw new HttpError(409, 'Only drafts accept ZIP uploads.')
+  const size = integer(request.headers.get('Content-Length') || url.searchParams.get('size'), 4, 95 * 1024 * 1024, 'ZIP size in bytes')
+  if (!request.body || request.headers.get('Content-Type') !== 'application/zip') throw new HttpError(415, 'Send a ZIP file.')
+  const expected = [0x50, 0x4b, 0x03, 0x04]
+  let checked = 0
+  let received = 0
+  const validate = new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.byteLength
+      if (received > size) throw new HttpError(413, 'Upload exceeds its declared size.')
+      for (let i = 0; i < chunk.length && checked < expected.length; i++, checked++) {
+        if (chunk[i] !== expected[checked]) throw new HttpError(415, 'The uploaded data is not a ZIP archive.')
+      }
+      controller.enqueue(chunk)
+    },
+    flush() {
+      if (received !== size || checked !== expected.length) throw new HttpError(400, 'Upload size did not match.')
+    },
+  })
+  const fixed = new FixedLengthStream(size)
+  const key = 'releases/' + release.appId + '/' + release.id + '/' + crypto.randomUUID()
+  try {
+    await Promise.all([request.body.pipeThrough(validate).pipeTo(fixed.writable), env.BUCKET.put(key, fixed.readable)])
+    const { result: previous } = await updateWorkspace(env.DB, 'live', current => {
+      const record = getRecord(current.platform.releases, id, 'Release')
+      authorize(accessFor(current, request, env), record.appId, true)
+      if (record.status !== 'Draft') throw new HttpError(409, 'This release is no longer a draft.')
+      const oldKey = record.storageKey
+      Object.assign(record, { storageKey: key, fileSize: size })
+      addEvent(current, 'Release ZIP uploaded', record.appId, record.version, Date.now(), null, access.email)
+      return oldKey
+    })
+    if (previous) await env.BUCKET.delete(previous).catch(() => {})
+  } catch (error) {
+    await env.BUCKET.delete(key).catch(() => {})
+    if (error instanceof HttpError) throw error
+    throw new HttpError(400, 'ZIP upload failed. Check the format and retry.')
+  }
+  return json({ uploaded: true })
+}
+
+async function clientRoute(request, env, operation) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
+  await rateLimit(env.DB, request, 'client:' + operation, operation === 'sign-in' ? 30 : 120)
+  const payload = operation === 'sign-in' ? await readPayload(request) : {}
+  const requestSecret = requestToken(request)
+  const providedHash = requestSecret ? await digest(requestSecret) : ''
+  if (operation === 'sign-in') {
+    const context = contextFor(request, payload)
+    const token = randomToken()
+    const sessionHash = await digest(token)
+    const account = payload.username ? await portalCredentials((await readWorkspace(env.DB, 'live')).data, 'customer', payload) : null
+    const { result } = await updateWorkspace(env.DB, 'live', data => {
+      const app = findApp(data, payload.appId)
+      if (app.secretHash && !equal(app.secretHash, providedHash)) throw new HttpError(401, 'Application credential was not accepted.')
+      try {
+        applyPolicy(data, app, context, payload.version)
+        if (account) {
+          const current = getRecord(data.platform.customers, account.id, 'Customer')
+          if (!current.enabled || !equal(current.passwordHash, account.passwordHash)) throw new HttpError(403, 'Customer access has changed.')
+        }
+        const entitled = account ? data.licenses.filter(item => item.appId === app.id && item.customerId === account.id && statusOf(item) === 'Active') : []
+        const key = account ? (entitled.find(item => item.devices.some(device => device.id === context.deviceId)) ||
+          entitled.find(item => item.devices.length < item.limit))?.key : payload.key
+        const validation = checkLicense(data, { ...payload, key }, true)
+        const license = data.licenses.find(item => item.appId === app.id && item.key === key)
+        createSession(data, license, context, sessionHash, short(payload.version, 32))
+        const content = data.platform.content.filter(item => item.appId === app.id && item.enabled && item.onSignIn)
+        return { ...validation, token, heartbeatAfter: 30, content }
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 403) throw error
+        recordRefusal(data, app.id, context, error.message)
+        return { valid: false, error: error.message }
+      }
+    })
+    return json(result, result.valid ? 200 : 403)
+  }
+  if (!providedHash) throw new HttpError(401, 'A program session token is required.')
+  const { result } = await updateWorkspace(env.DB, 'live', data => {
+    const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
+    if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, 'Session ended. Sign in again.')
+    const app = findApp(data, session.appId)
+    applyPolicy(data, app, contextFor(request, session), session.version)
+    if (operation === 'end') session.endedAt = Date.now()
+    else session.last = Date.now()
+    const license = getRecord(data.licenses, session.licenseId, 'License')
+    if (operation === 'content') {
+      const addons = session.customerId ? data.platform.entitlements.filter(item => item.appId === app.id
+        && item.accountId === session.customerId && (!item.expiresAt || item.expiresAt > Date.now()))
+        .map(item => data.platform.addons.find(addon => addon.id === item.addonId && addon.enabled)?.name).filter(Boolean) : []
+      return {
+        valid: true, content: data.platform.content.filter(item => item.appId === app.id && item.enabled), addons,
+        releases: data.platform.releases.filter(item => item.appId === app.id && item.status === 'Published' && inRollout(item, session.deviceId))
+          .map(({ id, version, channel, notes, required }) => ({ id, version, channel, notes, required })),
+      }
+    }
+    return { valid: operation !== 'end', expiresAt: license.expiresAt }
+  })
+  return json(result)
+}
+
+async function storeRoute(request, env, id) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
+  await rateLimit(env.DB, request, 'signed-store', 60)
+  const payload = await readPayload(request)
+  const { event, signature, timestamp } = payload
+  if (typeof event !== 'string' || event.length > 6000 || !/^[a-f0-9]{128}$/i.test(signature || '')
+    || !Number.isInteger(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) throw new HttpError(400, 'Invalid signed event envelope.')
+  const { data } = await readWorkspace(env.DB, 'live')
+  const store = getRecord(data.platform.stores, id, 'Store')
+  const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16))
+  const publicKey = await crypto.subtle.importKey('raw', bytes(store.publicKey), 'Ed25519', false, ['verify'])
+  const valid = await crypto.subtle.verify('Ed25519', publicKey, bytes(signature), new TextEncoder().encode(id + '.' + timestamp + '.' + event))
+  if (!valid) throw new HttpError(403, 'Order signature was not accepted.')
+  let decoded
+  try { decoded = JSON.parse(event) } catch { throw new HttpError(400, 'Invalid order data.') }
+  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new HttpError(400, 'Invalid order data.')
+  const { result } = await updateWorkspace(env.DB, 'live', current => {
+    const selected = getRecord(current.platform.stores, id, 'Store')
+    if (selected.publicKey !== store.publicKey) throw new HttpError(403, 'The signing configuration changed.')
+    return acceptOrder(current, selected, decoded, manage, addEvent)
+  })
+  return json(result)
+}
+
+async function developerRoute(request, env, resource) {
+  if (request.method !== 'GET') throw new HttpError(405, 'Use GET.')
+  await rateLimit(env.DB, request, 'developer', 120)
+  const token = requestToken(request)
+  if (!token) throw new HttpError(401, 'A developer bearer credential is required.')
+  const tokenHash = await digest(token)
+  const { data } = await readWorkspace(env.DB, 'live')
+  const credential = data.platform.credentials.find(item => item.enabled && equal(item.secretHash, tokenHash))
+  if (!credential) throw new HttpError(403, 'Credential was not accepted.')
+  const appId = credential.appId
+  const view = workspaceView(data, { role: 'viewer', apps: [appId] })
+  return json({
+    resource, items: {
+      applications: view.applications, licenses: view.licenses,
+      customers: view.platform.customers.map(({ id, username, enabled }) => ({ id, username, enabled })),
+      sessions: view.platform.sessions.map(({ id, createdAt, last, endedAt }) => ({ id, createdAt, last, endedAt })),
+      activity: view.events,
+    }[resource],
+  })
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     const { pathname } = url
     const { method } = request
-    if (!pathname.startsWith('/api/')) return assets(pathname, method)
+    if (!pathname.startsWith('/api/') && pathname !== '/mcp') return assets(pathname, method)
 
     try {
-      const identity = request.headers.get('oai-authenticated-user-id')
+      if (pathname === '/mcp') return await mcpRoute(request, env)
       const workspace = url.searchParams.get('workspace') === 'sample' ? 'sample' : 'live'
+      const portalMatch = pathname.match(/^\/api\/portal\/(customer|reseller)\/(login|register|logout|view|action|download\/[a-z0-9-]+)$/)
+      if (portalMatch) return await portalRoute(request, env, url, portalMatch[1], portalMatch[2])
+      const releaseMatch = pathname.match(/^\/api\/releases\/([a-z0-9-]+)\/upload$/)
+      if (releaseMatch && method === 'PUT') return await uploadRelease(request, url, env, releaseMatch[1])
+      const clientMatch = pathname.match(/^\/api\/v1\/(sign-in|heartbeat|end|content)$/)
+      if (clientMatch) return await clientRoute(request, env, clientMatch[1])
+      const developerMatch = pathname.match(/^\/api\/developer\/(applications|licenses|customers|sessions|activity)$/)
+      if (developerMatch) return await developerRoute(request, env, developerMatch[1])
+      const storeMatch = pathname.match(/^\/api\/stores\/([a-z0-9-]+)\/events$/)
+      if (storeMatch) return await storeRoute(request, env, storeMatch[1])
 
-      // Sites authenticates the owner or the service credential before dispatch.
-      // Every console route still requires the signed-in owner identity.
       if (pathname === '/api/activate' || pathname === '/api/check') {
         if (method !== 'POST') throw new HttpError(405, 'Use POST.')
+        await rateLimit(env.DB, request, 'legacy-license', 120)
         const payload = await readPayload(request)
-        const { result } = await updateWorkspace(env.DB, 'live', data => checkLicense(data, payload, pathname === '/api/activate'))
+        const token = requestToken(request)
+        const tokenHash = token ? await digest(token) : ''
+        const { result } = await updateWorkspace(env.DB, 'live', data => {
+          const app = findApp(data, payload.appId)
+          if (app.secretHash && !equal(app.secretHash, tokenHash)) throw new HttpError(401, 'Application credential was not accepted.')
+          applyPolicy(data, app, contextFor(request, payload), payload.version)
+          return checkLicense(data, payload, pathname === '/api/activate')
+        })
         return json(result)
       }
-      if (!identity) throw new HttpError(401, 'Sign in to manage licenses.')
+      const { data: live } = await readWorkspace(env.DB, 'live')
+      const access = accessFor(live, request, env)
+      if (workspace === 'sample' && access.role !== 'owner') throw new HttpError(403, 'Switch to the Live workspace to view your applications.')
       if (pathname === '/api/workspace' && method === 'GET') {
-        const { data } = await readWorkspace(env.DB, workspace)
-        return json({ data, account: request.headers.get('oai-authenticated-user-email') || 'Administrator' })
+        const data = workspace === 'live' ? live : (await readWorkspace(env.DB, workspace)).data
+        if (workspace === 'live' && data.platform.deliveries.length) ctx?.waitUntil(deliverDue(env, readWorkspace, updateWorkspace).catch(() => {}))
+        return json({ data: workspaceView(data, access), account: access.email, role: access.role })
       }
       if (method === 'POST' && (pathname === '/api/manage' || pathname === '/api/test')) {
-        if (request.headers.get('origin') !== url.origin) throw new HttpError(403, 'Open the console to make this change.')
-        const payload = await readPayload(request)
-        const edit = pathname === '/api/manage' ? data => manage(data, payload) : data => checkLicense(data, payload, true)
-        return json(await updateWorkspace(env.DB, workspace, edit))
+        sameOrigin(request, url)
+        await rateLimit(env.DB, request, 'console', 120)
+        const payload = await prepareWebhook(await prepareAction(await readPayload(request)), env)
+        if (pathname === '/api/test' && workspace !== 'sample') throw new HttpError(403, 'Activation tests are available in Sandbox.')
+        const { data, result } = await updateWorkspace(env.DB, workspace, current => {
+          const writer = workspace === 'live' ? accessFor(current, request, env) : access
+          return pathname === '/api/manage'
+            ? manageAuthorized(current, payload, writer) : checkLicense(current, payload, true)
+        })
+        if (workspace === 'live' && data.platform.deliveries.length) ctx?.waitUntil(deliverDue(env, readWorkspace, updateWorkspace).catch(() => {}))
+        return json({ data: workspaceView(data, access), result })
       }
       throw new HttpError(404, 'Endpoint not found.')
     } catch (error) {
-      if (!(error instanceof HttpError)) console.error(error.message)
+      if (!(error instanceof HttpError)) console.error('License Console route failed', error.name)
       return json({ error: error instanceof HttpError ? error.message : 'Unable to complete this request.', valid: false }, error.status || 500)
     }
   },
