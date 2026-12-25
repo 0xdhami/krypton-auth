@@ -40,12 +40,18 @@
   --meta: #5b6772;
   --accent: #176d62;
   --accent-wash: #e2f1ed;
+  --nav-active: var(--accent);
+  --nav-active-wash: var(--accent-wash);
   --primary-bg: #176d62;
   --primary-ink: #fff;
   --positive: #1a6b4f;
   --positive-wash: #e5f2ec;
   --warning: #81570d;
   --warning-wash: #fcf0d9;
+  --expired: var(--muted-foreground);
+  --expired-wash: var(--surface);
+  --paused: var(--warning);
+  --paused-wash: var(--warning-wash);
   --negative: #aa2d36;
   --negative-wash: #fbeaec;
   --plot-bar: #bfd0d1;
@@ -59,28 +65,34 @@
 }
 .dark {
   color-scheme: dark;
-  --background: #15181c;
-  --foreground: #eff1f3;
-  --card: #1b1e23;
+  --background: #0d0d0d;
+  --foreground: #fafafa;
+  --card: #141414;
   --card-foreground: var(--foreground);
-  --sidebar: #111418;
-  --surface: #22262c;
-  --raised: #2b3037;
-  --line: #333940;
-  --muted-foreground: #aeb7c2;
-  --meta: #9da8b4;
-  --accent: #8ce0d1;
-  --accent-wash: #233734;
-  --primary-bg: #8ce0d1;
-  --primary-ink: #112923;
-  --positive: #87d6ae;
-  --positive-wash: #243a31;
-  --warning: #f0cb81;
-  --warning-wash: #3b3226;
-  --negative: #ffadb6;
-  --negative-wash: #402c33;
-  --plot-bar: #42585d;
-  --plot-current: #8ce0d1;
+  --sidebar: #0d0d0d;
+  --surface: #171717;
+  --raised: #202020;
+  --line: #262626;
+  --muted-foreground: #a3a3a3;
+  --meta: #919191;
+  --accent: #3ccf91;
+  --accent-wash: #17221e;
+  --nav-active: var(--foreground);
+  --nav-active-wash: var(--raised);
+  --primary-bg: #fff;
+  --primary-ink: #0d0d0d;
+  --positive: #3ccf91;
+  --positive-wash: #17221e;
+  --warning: #f5a524;
+  --warning-wash: #2e2210;
+  --expired: var(--warning);
+  --expired-wash: var(--warning-wash);
+  --paused: #a78bfa;
+  --paused-wash: #251d32;
+  --negative: #f05252;
+  --negative-wash: #1f1313;
+  --plot-bar: #2d8f67;
+  --plot-current: #3ccf91;
 }
 
 * { scrollbar-color: var(--line) transparent; }
@@ -110,6 +122,7 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospac
 .brand-mark { width: 2rem; height: 2rem; display: grid; align-content: center; justify-items: center; gap: .1875rem; border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line)); border-radius: .5rem; color: var(--accent); background: var(--accent-wash); }
 .brand-mark span { display: block; width: .8125rem; height: .25rem; border-radius: .125rem; background: currentColor; }
 .brand-mark span + span { width: .5rem; justify-self: start; margin-left: .5625rem; }
+.dark .brand-mark { color: var(--foreground); border-color: var(--line); background: var(--raised); }
 .top-navigation { color: var(--muted-foreground); font-size: .875rem; }
 .top-navigation a { padding: .5rem .75rem; border-radius: var(--control-radius); white-space: nowrap; }
 .top-navigation a:hover { color: var(--foreground); background: var(--surface); }
@@ -138,7 +151,7 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospac
 .nav-group > span { display: block; margin-bottom: .5rem; padding: 0 .625rem; color: var(--meta); font-size: .75rem; font-weight: 500; }
 .nav-group a, .sidebar-foot button { display: flex; align-items: center; gap: .625rem; width: 100%; min-height: 2.25rem; margin-bottom: .125rem; padding: .375rem .625rem; border-radius: var(--control-radius); color: var(--muted-foreground); font-size: .875rem; font-weight: 500; text-align: start; white-space: nowrap; }
 .nav-group a:hover, .sidebar-foot button:hover { color: var(--foreground); background: var(--surface); }
-.nav-group a[aria-current="page"] { background: var(--accent-wash); color: var(--accent); }
+.nav-group a[aria-current="page"] { background: var(--nav-active-wash); color: var(--nav-active); }
 .sidebar-foot { margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line); }
 .nav-backdrop { display: none; }
 
@@ -229,7 +242,8 @@ tbody tr:hover { background: var(--surface); }
 .status { display: inline-flex; align-items: center; gap: .375rem; padding: .125rem .5rem; border-radius: .375rem; background: var(--surface); color: var(--muted-foreground); font-size: .8125rem; line-height: 1.5; font-weight: 500; }
 .status i { width: .375rem; height: .375rem; border-radius: 50%; background: currentColor; }
 .status.active { background: var(--positive-wash); color: var(--positive); }
-.status.paused { background: var(--warning-wash); color: var(--warning); }
+.status.expired { background: var(--expired-wash); color: var(--expired); }
+.status.paused { background: var(--paused-wash); color: var(--paused); }
 .status.banned { background: var(--negative-wash); color: var(--negative); }
 
 .setup-content { padding: 1.25rem; }
@@ -292,7 +306,7 @@ footer :is(a, button):hover, .legal-links a { color: var(--accent); text-decorat
 .modal, .drawer { max-height: calc(100svh - 1rem); color: var(--foreground); background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius); overscroll-behavior: contain; }
 .modal { width: min(32rem, calc(100% - 1rem)); margin: auto; }
 .drawer { width: min(32rem, calc(100% - 1rem)); height: calc(100svh - 1rem); margin: .5rem .5rem .5rem auto; }
-dialog::backdrop { background: #080b10a3; }
+dialog::backdrop { background: #000a; }
 .dialog-inner { padding: 1.25rem; }
 .dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
 .dialog-heading h2 { font-size: 1.375rem; font-weight: 580; letter-spacing: -.015em; }
@@ -350,7 +364,7 @@ textarea.control { width: 100%; resize: vertical; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: absolute; inset: var(--topbar-height) auto .5rem .5rem; visibility: hidden; width: min(18rem, calc(100% - 2.5rem)); border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--sidebar); }
   .menu-open .sidebar { visibility: visible; }
-  .menu-open .nav-backdrop { position: absolute; inset: var(--topbar-height) 0 0; z-index: 6; display: block; background: #080b10a3; }
+  .menu-open .nav-backdrop { position: absolute; inset: var(--topbar-height) 0 0; z-index: 6; display: block; background: #000a; }
   .nav-group a, .sidebar-foot button { min-height: 2.625rem; }
   .content-inset { grid-column: 1; margin-inline: .5rem; scrollbar-gutter: auto; }
   .topbar { gap: .25rem; padding: 0 .75rem 0 .5rem; }
