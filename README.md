@@ -12,13 +12,13 @@ Frontend design and development by New API contributors.
 See LICENSE and NOTICE for terms and attribution. This program is available
 under AGPLv3 and comes without warranty.
 
-The UI uses IBM Plex Sans and solid Font Awesome Free 7.3.0 glyphs from the
+The UI uses the supplied Inter 4.001 Regular and Helium Symbols fonts.
+Inter Semibold and matching Remix Icon v4.9 fills are sourced from the
 [ff0l icon library](https://github.com/ff0l/ff0l-icon-library) at
-`9940204d6d5b818a3d875e6d885196317d9f43cd`. The selected outlines were
-checked against the official Free release and converted to SVG symbols.
-The variable font was subset and converted to WOFF2. The assets retain the
-[CC BY 4.0 icon license](public/font-awesome-license.txt) and the
-[SIL Open Font License](public/plex-sans-license.txt).
+`9940204d6d5b818a3d875e6d885196317d9f43cd`. The text fonts were subset and
+converted to WOFF2. The selected icon outlines were converted to SVG symbols.
+These separate assets retain the [Remix Icon License v1.0](public/remix-license.txt)
+and the [SIL Open Font License](public/inter-license.txt).
 
 ## Build
 

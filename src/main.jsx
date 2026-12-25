@@ -587,10 +587,10 @@ function App() {
       </details>
       <nav aria-label="Console">
         {navigation.map(([group, items]) => <div className="nav-group" key={group}><span>{group}</span>{items.map(([id, label, Icon]) =>
-          <a href={'#' + id} aria-label={label} title={label} onClick={() => setMenu(false)} aria-current={page === id ? 'page' : undefined} key={id}><Icon size={17} /><span>{label}</span></a>
+          <a href={'#' + id} aria-label={label} title={label} onClick={() => setMenu(false)} aria-current={page === id ? 'page' : undefined} key={id}><Icon size={18} /><span>{label}</span></a>
         )}</div>)}
       </nav>
-      <div className="sidebar-foot"><button aria-label="About this console" title="About this console" onClick={() => open({ kind: 'about' })}><CircleHelp size={17} /><span>About this console</span></button></div>
+      <div className="sidebar-foot"><button aria-label="About this console" title="About this console" onClick={() => open({ kind: 'about' })}><CircleHelp size={18} /><span>About this console</span></button></div>
     </aside>
     {menu && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMenu(false)} />}
     <main className="content-inset" id="console-content" ref={contentRef} tabIndex={-1}>
@@ -646,8 +646,8 @@ function App() {
     {modal?.kind === 'about' && <Dialog title="About License Console" close={close}>
       <div className="about"><p>A licensing dashboard adapted from New API. Frontend design and development by New API contributors.</p>
         <p>New API © QuantumNous and contributors. This modified version is available under the GNU Affero General Public License v3.0 and is provided without warranty. You may redistribute it under the license terms.</p>
-        <p>Solid icons are from Font Awesome Free via the ff0l icon library and licensed under CC BY 4.0. IBM Plex Sans is available under the SIL Open Font License.</p>
-        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/font-awesome-license.txt">Icon license</a><a href="/plex-sans-license.txt">Font license</a></div>
+        <p>Inter is available under the SIL Open Font License. The interface uses supplied Helium Symbols and matching Remix Icon glyphs from the ff0l library under the Remix Icon License v1.0.</p>
+        <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/remix-license.txt">Icon license</a><a href="/inter-license.txt">Font license</a></div>
       </div>
     </Dialog>}
     {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p></Dialog>}
