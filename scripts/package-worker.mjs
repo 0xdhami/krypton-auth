@@ -43,7 +43,7 @@ export default function asset(route, method) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
   }
-  if (route === '/source.tar.gz') headers['Content-Disposition'] = 'attachment; filename="licensify-source.tar.gz"'
+  if (route === '/source.tar.gz') headers['Content-Disposition'] = 'attachment; filename="krypton-auth-source.tar.gz"'
   return new Response(method === 'HEAD' ? null : Uint8Array.from(atob(bytes), char => char.charCodeAt(0)), { headers })
 }
 `

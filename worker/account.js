@@ -82,7 +82,7 @@ export async function prepareSecurity(action, env, payload, account) {
     if (account.totpSecret) throw new HttpError(409, 'Turn off the existing authenticator before replacing it.')
     const secret = crypto.getRandomValues(new Uint8Array(20))
     const value = base32(secret)
-    return { ...proof, pending: await seal(env, hex(secret)), value, uri: 'otpauth://totp/' + encodeURIComponent('Licensify:' + account.email) + '?secret=' + value + '&issuer=Licensify&algorithm=SHA1&digits=6&period=30' }
+    return { ...proof, pending: await seal(env, hex(secret)), value, uri: 'otpauth://totp/' + encodeURIComponent('Krypton Auth:' + account.email) + '?secret=' + value + '&issuer=Krypton%20Auth&algorithm=SHA1&digits=6&period=30' }
   }
   if (action === 'totp-confirm') {
     if (!account.totpPending || account.totpPendingUntil < Date.now()) throw new HttpError(409, 'Start enrollment again.')

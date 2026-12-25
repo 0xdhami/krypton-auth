@@ -111,10 +111,7 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospac
 .top-right { gap: .5rem; }
 .brand { gap: .625rem; white-space: nowrap; }
 .brand strong { font-size: .9375rem; font-weight: 600; }
-.brand-mark { width: 2rem; height: 2rem; display: grid; align-content: center; justify-items: center; gap: .1875rem; border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line)); border-radius: .5rem; color: var(--accent); background: var(--accent-wash); }
-.brand-mark span { display: block; width: .8125rem; height: .25rem; border-radius: .125rem; background: currentColor; }
-.brand-mark span + span { width: .5rem; justify-self: start; margin-left: .5625rem; }
-.dark .brand-mark { color: var(--foreground); border-color: var(--line); background: var(--raised); }
+.brand-mark { display: block; flex: none; width: 2rem; height: 2rem; }
 .top-navigation { color: var(--muted-foreground); font-size: .9375rem; }
 .top-navigation a { padding: .5rem .75rem; border-radius: var(--control-radius); white-space: nowrap; }
 .top-navigation a:hover { color: var(--foreground); background: var(--surface); }

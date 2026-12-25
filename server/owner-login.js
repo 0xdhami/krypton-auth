@@ -30,7 +30,7 @@ export async function hasOwnerSession(request, db, owner) {
 
 export async function ownerAction(request, db, owner, action) {
   if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
-  if (request.headers.get('origin') !== new URL(request.url).origin) throw new HttpError(403, 'Open Licensify to sign in or out.')
+  if (request.headers.get('origin') !== new URL(request.url).origin) throw new HttpError(403, 'Open Krypton Auth to sign in or out.')
   if (action === 'logout') {
     const token = sessionToken(request)
     if (token) await db.query('DELETE FROM owner_sessions WHERE token_hash = $1', [await digest(token)])

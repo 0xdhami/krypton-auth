@@ -115,7 +115,7 @@ export async function deliverDue(env, readWorkspace, updateWorkspace, transport 
       const secret = await unseal(env, hook.sealedSecret)
       const timestamp = Math.floor(Date.now() / 1000)
       const body = JSON.stringify(discord ? {
-        content: 'Licensify · ' + job.event.type + '\nEvent: ' + job.event.eventId,
+        content: 'Krypton Auth · ' + job.event.type + '\nEvent: ' + job.event.eventId,
         allowed_mentions: { parse: [] },
       } : job.event)
       const signature = await hmac(secret, timestamp + '.' + body)

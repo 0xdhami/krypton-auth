@@ -1,24 +1,18 @@
 import { useState } from 'react'
+import { Brand } from '../components/Brand'
 import { ArrowDownToLine, KeyRound, Laptop, ShieldCheck } from '../icons'
 import './entry.css'
 
-function HomeBrand() {
-  return <a className="brand" href="/">
-    <span className="brand-mark" aria-hidden="true"><span /><span /></span>
-    <strong>Licensify</strong>
-  </a>
-}
-
 export function EntryLayout({ children, landing = false }) {
   return <div className="entry dark">
-    <header className="entry-header"><HomeBrand />
+    <header className="entry-header"><Brand />
       <nav aria-label="Main navigation">
         <a href="/login" className="entry-link">Sign in</a>
         <a href="/signup" className="btn btn-primary">{landing ? 'Create account' : 'Sign up'}</a>
       </nav>
     </header>
     {children}
-    <footer className="entry-footer"><HomeBrand /><a href="/admin">Admin access</a></footer>
+    <footer className="entry-footer"><Brand /><a href="/admin">Admin access</a></footer>
   </div>
 }
 
@@ -34,13 +28,13 @@ export function Landing() {
       <section className="entry-hero">
         <p className="entry-kicker">Software licensing for developers</p>
         <h1>Manage licenses for the software you ship.</h1>
-        <p className="entry-lead">Issue keys, manage activations, and deliver updates from your own Licensify workspace.</p>
+        <p className="entry-lead">Issue keys, manage activations, and deliver updates from your own Krypton Auth workspace.</p>
         <div className="entry-actions">
           <a className="btn btn-primary" href="/signup">Create an account</a>
           <a className="btn btn-outline" href="/login">Sign in</a>
         </div>
       </section>
-      <section className="entry-features" aria-label="Licensify features">
+      <section className="entry-features" aria-label="Krypton Auth features">
         {features.map(({ Icon, name, detail }) => <article key={name}>
           <Icon size={20} /><h2>{name}</h2><p>{detail}</p>
         </article>)}
@@ -69,7 +63,7 @@ export function WorkspaceSignIn({ register }) {
   return <EntryLayout>
     <main className="entry-auth"><div className="entry-card">
       <ShieldCheck size={24} className="entry-auth-icon" />
-      <h1>{register ? 'Create your account' : 'Sign in to Licensify'}</h1>
+      <h1>{register ? 'Create your account' : 'Sign in to Krypton Auth'}</h1>
       <p>{register ? 'Start with a private workspace for your applications.' : 'Open your licensing workspace.'}</p>
       <form onSubmit={submit}>
         <label className="field">Email address<input className="control" name="email" type="email" autoComplete="username" required maxLength={254} /></label>
@@ -78,7 +72,7 @@ export function WorkspaceSignIn({ register }) {
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
       </form>
-      <p className="entry-switch">{register ? 'Already have an account?' : 'New to Licensify?'} <a href={register ? '/login' : '/signup'}>{register ? 'Sign in' : 'Create an account'}</a></p>
+      <p className="entry-switch">{register ? 'Already have an account?' : 'New to Krypton Auth?'} <a href={register ? '/login' : '/signup'}>{register ? 'Sign in' : 'Create an account'}</a></p>
     </div></main>
   </EntryLayout>
 }

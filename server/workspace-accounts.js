@@ -35,7 +35,7 @@ export async function workspaceSession(request, db) {
 
 export async function workspaceAccountAction(request, db, action) {
   if (request.method !== 'POST') throw new HttpError(405, 'Use POST.')
-  if (request.headers.get('origin') !== new URL(request.url).origin) throw new HttpError(403, 'Open Licensify to manage your sign-in.')
+  if (request.headers.get('origin') !== new URL(request.url).origin) throw new HttpError(403, 'Open Krypton Auth to manage your sign-in.')
   if (action === 'logout') {
     const token = sessionToken(request)
     if (token) await db.query('DELETE FROM workspace_account_sessions WHERE token_hash = $1', [await digest(token)])

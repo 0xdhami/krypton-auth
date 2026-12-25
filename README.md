@@ -1,6 +1,8 @@
-# Licensify
+# Krypton Auth
 
-Licensify is an adaptation of the New API web console at commit
+[Open Krypton Auth](https://kryptonauth.vercel.app/)
+
+Krypton Auth is an adaptation of the New API web console at commit
 `4ad62ad84f00b8cefd7634b31d5367b698616291`. It reuses New API's theme and card
 components, follows the console's inset layout and overview, and replaces
 its gateway views with application, license, device, activity, and integration
@@ -33,8 +35,8 @@ The text face retains the [SIL Open Font License](public/geist-license.txt).
 ## Deploy on Vercel
 
 1. In [Vercel New Project](https://vercel.com/new), import
-   [0xdhami/Licensify](https://github.com/0xdhami/Licensify). Set the project
-   name to `licensify`, leave Root Directory at the repository root, and
+   [0xdhami/krypton-auth](https://github.com/0xdhami/krypton-auth). Set the project
+   name to `krypton-auth`, leave Root Directory at the repository root, and
    use the **Other** framework preset. The repo config sets the build
    command and output directory.
 2. Create a [Neon Postgres database](https://vercel.com/marketplace/neon/neon).
@@ -68,7 +70,7 @@ migration.
 For private releases, protected files, and support attachments, configure
 a private [Cloudflare R2 bucket](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/)
 with `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and
-`R2_SECRET_ACCESS_KEY`. Licensify caps uploads through Vercel at 4 MiB.
+`R2_SECRET_ACCESS_KEY`. Krypton Auth caps uploads through Vercel at 4 MiB.
 
 ## Build for Sites
 

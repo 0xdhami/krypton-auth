@@ -18,7 +18,7 @@ export default {
         url.pathname = '/api/' + routes[0]
       }
       url.searchParams.delete('__licensify_route')
-      if (!process.env.DATABASE_URL) return json({ error: 'Set DATABASE_URL and initialize the Licensify database.' }, 503, authHeaders)
+      if (!process.env.DATABASE_URL) return json({ error: 'Set DATABASE_URL and initialize the Krypton Auth database.' }, 503, authHeaders)
       bindings ||= { DB: database(process.env.DATABASE_URL), BUCKET: objectStorage(process.env) }
       const scope = url.pathname.match(/^\/api\/w\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([a-z0-9/-]+)$/)
       if (url.pathname.startsWith('/api/w/') && !scope) throw new HttpError(404, 'Workspace endpoint not found.')
@@ -79,12 +79,12 @@ export default {
         COUNTRY_HEADER: 'x-vercel-ip-country',
       }, { waitUntil })
       if (scope || url.pathname !== '/api/workspace') return response
-      if (response.status === 401) return json({ error: 'Sign in with your Licensify owner password.' }, 401, authHeaders)
+      if (response.status === 401) return json({ error: 'Sign in with your Krypton Auth owner password.' }, 401, authHeaders)
       const output = new Response(response.body, response)
       output.headers.set('X-Licensify-Auth', 'password')
       return output
     } catch (error) {
-      if (!(error instanceof HttpError)) console.error('Licensify request failed', error.name)
+      if (!(error instanceof HttpError)) console.error('Krypton Auth request failed', error.name)
       return json({ error: error instanceof HttpError ? error.message : 'Check your database and deployment configuration.' }, error.status || 500, authHeaders)
     }
   },

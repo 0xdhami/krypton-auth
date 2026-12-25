@@ -1,6 +1,7 @@
 import { apiPath, portalPath, programPath } from '../../lib/routes'
 import { useState, useEffect } from 'react'
 import { Card } from '../../upstream/card'
+import { Brand } from '../../components/Brand'
 import { DAY, statusOf } from '../../model'
 import { Plus, RotateCcw, Upload } from '../../icons'
 import { extraSdkExamples, sdkExtensions } from './sdk-examples'
@@ -628,7 +629,7 @@ export function Portal({ kind, initialApp }) {
     finally { setBusy(false) }
   }
   return <div className="portal-shell">
-    <header className="topbar"><a className="brand" href="/"><strong>Licensify</strong></a>{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</header>
+    <header className="topbar"><Brand />{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</header>
     <main className="portal-main">
       <div className="page-heading"><div><h1>{title}</h1>{view && <p>{view.app?.portalWelcome || view.account.preferences?.displayName || view.account.username}</p>}</div>
         {view && <Action onClick={() => setSecurityOpen(!securityOpen)}>{securityOpen ? 'Close account settings' : 'Account settings'}</Action>}

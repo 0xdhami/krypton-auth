@@ -7,6 +7,7 @@ import {
   OverviewTiles, PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
+import { Brand } from './components/Brand'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
 import { PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
@@ -82,13 +83,6 @@ function AppMark({ app, small = false }) {
 
 function PanelTitle({ icon: Icon, children }) {
   return <h2 className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={19} /></span>}{children}</h2>
-}
-
-function Brand() {
-  return <a className="brand" href="#overview">
-    <span className="brand-mark" aria-hidden="true"><span /><span /></span>
-    <strong>Licensify</strong>
-  </a>
 }
 
 function Status({ value }) {
@@ -704,7 +698,7 @@ function App() {
 
   if (!role || loadError) return <EntryLayout><main className="entry-auth"><div className="entry-card">
     <ShieldCheck size={24} className="entry-auth-icon" />
-    <h1>{tenantId ? 'Licensify workspace' : 'Admin sign-in'}</h1>
+    <h1>{tenantId ? 'Krypton Auth workspace' : 'Admin sign-in'}</h1>
     {!loadError && <p role="status">Checking your sign-in…</p>}
     {loadError && <p role="alert">{loadError}</p>}
     {accountAccess && <p>Signed in as <strong>{accountAccess.email}</strong></p>}
@@ -731,7 +725,7 @@ function App() {
   return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
     <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
     <header className="topbar">
-      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand />
+      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand href="#overview" />
       </div>
       <div className="top-right">
         <nav className="top-navigation" aria-label="Top navigation">
@@ -840,7 +834,7 @@ function App() {
         <div className="dialog-actions"><Button variant="primary" type="submit" disabled={busy}>Confirm changes</Button></div>
       </form>
     </Dialog>}
-    {modal?.kind === 'about' && <Dialog title="About Licensify" close={close}>
+    {modal?.kind === 'about' && <Dialog title="About Krypton Auth" close={close}>
       <div className="about"><p>A licensing dashboard adapted from New API. Frontend design and development by New API contributors.</p>
         <p>New API © QuantumNous and contributors. This modified version is available under the GNU Affero General Public License v3.0 and is provided without warranty. You may redistribute it under the license terms.</p>
         <p>Geist Sans is available under the SIL Open Font License. The interface uses Font Awesome Free solid icons from the ff0l library under CC BY 4.0.</p>
