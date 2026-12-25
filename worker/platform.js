@@ -528,12 +528,12 @@ export function inRollout(release, id) {
   return n % 100 < release.rollout
 }
 
-export function contextFor(request, payload) {
+export function contextFor(request, payload, env) {
   return {
     deviceId: short(payload.deviceId, 128),
     ip: short(request.headers.get('CF-Connecting-IP'), 64),
     asn: Number.isSafeInteger(request.cf?.asn) ? String(request.cf.asn) : '',
-    country: short(request.cf?.country, 2).toUpperCase(),
+    country: short(request.cf?.country || (env?.COUNTRY_HEADER && request.headers.get(env.COUNTRY_HEADER)), 2).toUpperCase(),
   }
 }
 

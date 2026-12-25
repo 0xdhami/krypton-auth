@@ -8,7 +8,7 @@ import {
 } from './icons'
 import { Card } from './upstream/card'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
-import { PlatformPage, Portal, SdkExamples } from './platform'
+import { PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
 import './style.css'
 
 const navigation = [
@@ -83,7 +83,7 @@ function PanelTitle({ icon: Icon, children }) {
 function Brand() {
   return <a className="brand" href="#overview">
     <span className="brand-mark" aria-hidden="true"><span /><span /></span>
-    <strong>License Console</strong>
+    <strong>Licensify</strong>
   </a>
 }
 
@@ -444,6 +444,8 @@ function App() {
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [loginRequired, setLoginRequired] = useState(false)
+  const [passwordLogin, setPasswordLogin] = useState(false)
+  const [loginError, setLoginError] = useState('')
   const [accountAccess, setAccountAccess] = useState(null)
   const [role, setRole] = useState('')
   const [grants, setGrants] = useState(null)
@@ -503,6 +505,7 @@ function App() {
       .then(async response => {
         const result = await response.json()
         if (abort.signal.aborted) return
+        setPasswordLogin(response.headers.get('X-Licensify-Auth') === 'password')
         if (response.status === 401) setLoginRequired(true)
         if (response.status === 403 && workspace === 'sample') {
           setWorkspace('live')
@@ -534,6 +537,24 @@ function App() {
     location.hash = next
     setPage(next)
     setMenu(false)
+  }
+
+  async function ownerLogin(action, password) {
+    setBusy(true)
+    setLoginError('')
+    try {
+      const response = await fetch('/api/owner/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action === 'login' ? { password } : {}),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error)
+      setModal(null)
+      setAccount('Administrator')
+      setRole('')
+      setReload(value => value + 1)
+    } catch (error) { setLoginError(error.message) }
+    finally { setBusy(false) }
   }
   function openSearch() {
     if (searchRef.current) {
@@ -673,9 +694,17 @@ function App() {
       </div>
       {loadError && <Card className="panel failed"><p role="alert">{loadError}</p>
         {accountAccess && <p>Signed in as <strong>{accountAccess.email}</strong></p>}
-        <div className="actions">{loginRequired
+        {loginRequired && passwordLogin && <form className="platform-form" onSubmit={event => {
+          event.preventDefault()
+          ownerLogin('login', new FormData(event.currentTarget).get('password'))
+        }}>
+          <Field label="Owner password"><input className="control" name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
+          {loginError && <p className="error" role="alert">{loginError}</p>}
+          <Button variant="primary" type="submit" disabled={busy}>Sign in</Button>
+        </form>}
+        <div className="actions">{loginRequired && !passwordLogin
           ? <a className="btn btn-primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a>
-          : <Button icon={RotateCcw} onClick={() => setReload(reload + 1)}>Retry</Button>}
+          : !loginRequired && <Button icon={RotateCcw} onClick={() => setReload(reload + 1)}>Retry</Button>}
           {accountAccess && <a className="btn btn-outline" href="/signout-with-chatgpt?return_to=%2F" target="_top">Switch ChatGPT account</a>}
         </div>
         {accountAccess && <details>
@@ -738,14 +767,17 @@ function App() {
         <div className="dialog-actions"><Button variant="primary" type="submit" disabled={busy}>Confirm changes</Button></div>
       </form>
     </Dialog>}
-    {modal?.kind === 'about' && <Dialog title="About License Console" close={close}>
+    {modal?.kind === 'about' && <Dialog title="About Licensify" close={close}>
       <div className="about"><p>A licensing dashboard adapted from New API. Frontend design and development by New API contributors.</p>
         <p>New API © QuantumNous and contributors. This modified version is available under the GNU Affero General Public License v3.0 and is provided without warranty. You may redistribute it under the license terms.</p>
         <p>Geist Sans is available under the SIL Open Font License. The interface uses Font Awesome Free solid icons from the ff0l library under CC BY 4.0.</p>
         <div className="legal-links"><a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">Original New API project</a><a href="/LICENSE">View license</a><a href="/source.tar.gz" download>Download corresponding source</a><a href="https://ff0l.github.io/ff0l-icon-library/" target="_blank" rel="noreferrer">ff0l icon library</a><a href="/font-awesome-license.txt">Icon license</a><a href="/geist-license.txt">Font license</a></div>
       </div>
     </Dialog>}
-    {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p></Dialog>}
+    {modal?.kind === 'account' && <Dialog title="Account" close={close}><p className="muted">{account}</p>
+      {loginError && <p className="error" role="alert">{loginError}</p>}
+      {passwordLogin && loaded && <Button disabled={busy} onClick={() => ownerLogin('logout')}>Sign out</Button>}
+    </Dialog>}
     {toast && <div className="toast" role="status"><CircleCheck size={18} />{toast}</div>}
   </div>
 }

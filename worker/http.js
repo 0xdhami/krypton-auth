@@ -77,10 +77,10 @@ export async function rateLimit(db, request, scope, limit) {
   const id = await digest(scope + ':' + identity)
   const window = Math.floor(Date.now() / 60_000)
   const result = await db.prepare(
-    'INSERT INTO rate_windows (id, window, hits) VALUES (?, ?, 1) ON CONFLICT(id) DO UPDATE SET hits = CASE WHEN window = excluded.window THEN hits + 1 ELSE 1 END, window = excluded.window RETURNING hits'
+    'INSERT INTO rate_windows (id, "window", hits) VALUES (?, ?, 1) ON CONFLICT(id) DO UPDATE SET hits = CASE WHEN rate_windows."window" = excluded."window" THEN rate_windows.hits + 1 ELSE 1 END, "window" = excluded."window" RETURNING hits'
   ).bind(id, window).first()
   if (result.hits > limit) throw new HttpError(429, 'Too many requests. Try again in a minute.')
   if (result.hits === 1 && Math.random() < 0.01) {
-    await db.prepare('DELETE FROM rate_windows WHERE window < ?').bind(window - 1440).run()
+    await db.prepare('DELETE FROM rate_windows WHERE "window" < ?').bind(window - 1440).run()
   }
 }

@@ -1,5 +1,4 @@
 import { emptyWorkspace, sampleWorkspace, statusOf, DAY } from '../src/model.js'
-import assets from 'virtual:assets'
 import { HttpError, digest, equal, integer, json, mask, parseObject, randomToken, rateLimit, readBody, short } from './http.js'
 import {
   acceptOrder, accessFor, appMessage, applyPolicy, authorize, clientContent, contextFor, createSession, getRecord, platformAction,
@@ -61,7 +60,7 @@ async function updateWorkspace(db, id, edit) {
     const serialized = JSON.stringify(data)
     if (serialized.length > 1_600_000) throw new HttpError(409, 'This workspace has reached its storage limit.')
     const update = await db.prepare(
-      'INSERT INTO workspaces (id, revision, data) VALUES (?, 1, ?) ON CONFLICT(id) DO UPDATE SET revision = revision + 1, data = excluded.data WHERE revision = ?'
+      'INSERT INTO workspaces (id, revision, data) VALUES (?, 1, ?) ON CONFLICT(id) DO UPDATE SET revision = workspaces.revision + 1, data = excluded.data WHERE workspaces.revision = ?'
     ).bind(id, serialized, revision).run()
     if (update.meta.changes === 1) return { data, result }
   }
@@ -419,7 +418,7 @@ async function uploadProtected(request, url, env, id) {
   const record = getRecord(data.platform.files, id, 'Protected file')
   authorize(accessFor(data, request, env), record.appId, 'content')
   const filename = fileName(url.searchParams.get('name'))
-  const bytes = await boundedUpload(request, url.searchParams.get('size'), 10 * 1024 * 1024)
+  const bytes = await boundedUpload(request, url.searchParams.get('size'), env.UPLOAD_MAX_BYTES || 10 * 1024 * 1024)
   const objectKey = 'protected/' + record.appId + '/' + id + '/' + crypto.randomUUID()
   await env.BUCKET.put(objectKey, bytes)
   try {
@@ -462,7 +461,7 @@ async function supportAttachment(request, url, env, threadId, attachmentId, cook
   }
   if (request.method !== 'PUT' || attachmentId) throw new HttpError(405, 'Use PUT to upload a picture.')
   sameOrigin(request, url)
-  const bytes = await boundedUpload(request, url.searchParams.get('size'), 5 * 1024 * 1024)
+  const bytes = await boundedUpload(request, url.searchParams.get('size'), env.UPLOAD_MAX_BYTES || 5 * 1024 * 1024)
   const attachment = { id: crypto.randomUUID(), name: fileName(url.searchParams.get('name')), type: imageFormat(bytes), size: bytes.length }
   await env.BUCKET.put(path + attachment.id, bytes)
   try {
@@ -576,10 +575,10 @@ async function uploadRelease(request, url, env, id) {
   const release = getRecord(data.platform.releases, id, 'Release')
   authorize(access, release.appId, 'releases')
   if (release.status !== 'Draft') throw new HttpError(409, 'Only drafts accept ZIP uploads.')
-  const size = integer(request.headers.get('Content-Length') || url.searchParams.get('size'), 4, 95 * 1024 * 1024, 'ZIP size in bytes')
+  const size = integer(request.headers.get('Content-Length') || url.searchParams.get('size'), 4, env.UPLOAD_MAX_BYTES || 95 * 1024 * 1024, 'ZIP size in bytes')
   if (!request.body || request.headers.get('Content-Type') !== 'application/zip') throw new HttpError(415, 'Send a ZIP file.')
   const expected = [0x50, 0x4b, 0x03, 0x04]
-  const fixed = new FixedLengthStream(size)
+  const fixed = typeof FixedLengthStream === 'function' ? new FixedLengthStream(size) : new TransformStream()
   const reader = request.body.getReader()
   const writer = fixed.writable.getWriter()
   async function writeZip() {
@@ -627,7 +626,7 @@ async function clientRoute(request, env, operation) {
   const requestSecret = requestToken(request)
   const providedHash = requestSecret ? await digest(requestSecret) : ''
   if (operation === 'sign-in') {
-    const context = contextFor(request, payload)
+    const context = contextFor(request, payload, env)
     const token = randomToken()
     const sessionHash = await digest(token)
     const account = payload.username ? await portalCredentials((await readWorkspace(env.DB, 'live')).data, 'customer', payload) : null
@@ -664,7 +663,7 @@ async function clientRoute(request, env, operation) {
     const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
     if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, appMessage(data.applications.find(item => item.id === session?.appId), 'sessionEnded', 'Session ended. Sign in again.', session))
     const app = findApp(data, session.appId)
-    applyPolicy(data, app, contextFor(request, session), session.version, { allowUpdate: operation === 'download' })
+    applyPolicy(data, app, contextFor(request, session, env), session.version, { allowUpdate: operation === 'download' })
     if (operation === 'file') return protectedDownload(env, getRecord(data.platform.files, payload.fileId, 'Protected file'), app.id, session.customerId || session.licenseId)
     const release = getRecord(data.platform.releases, payload.releaseId, 'Release')
     if (release.appId !== app.id || release.status !== 'Published' || !inRollout(release, session.deviceId)) {
@@ -676,7 +675,7 @@ async function clientRoute(request, env, operation) {
     const session = data.platform.sessions.find(item => equal(item.tokenHash, providedHash))
     if (!session || sessionState(data, session) !== 'Live') throw new HttpError(403, appMessage(data.applications.find(item => item.id === session?.appId), 'sessionEnded', 'Session ended. Sign in again.', session))
     const app = findApp(data, session.appId)
-    applyPolicy(data, app, contextFor(request, session), session.version)
+    applyPolicy(data, app, contextFor(request, session, env), session.version)
     if (operation === 'end') session.endedAt = Date.now()
     else session.last = Date.now()
     const license = getRecord(data.licenses, session.licenseId, 'License')
@@ -783,7 +782,6 @@ export default {
     const url = new URL(request.url)
     const { pathname } = url
     const { method } = request
-    if (!pathname.startsWith('/api/') && pathname !== '/mcp') return assets(pathname, method)
 
     try {
       if (pathname === '/mcp') return await mcpRoute(request, env)
@@ -816,7 +814,7 @@ export default {
         const { result } = await updateWorkspace(env.DB, 'live', data => {
           const app = findApp(data, payload.appId)
           if (app.secretHash && !equal(app.secretHash, tokenHash)) throw new HttpError(401, 'Application credential was not accepted.')
-          applyPolicy(data, app, contextFor(request, payload), payload.version)
+          applyPolicy(data, app, contextFor(request, payload, env), payload.version)
           return checkLicense(data, payload, pathname === '/api/activate')
         })
         return json(result)
@@ -844,7 +842,7 @@ export default {
       }
       throw new HttpError(404, 'Endpoint not found.')
     } catch (error) {
-      if (!(error instanceof HttpError)) console.error('License Console route failed', error.name)
+      if (!(error instanceof HttpError)) console.error('Licensify route failed', error.name)
       const result = { error: error instanceof HttpError ? error.message : 'Unable to complete this request.', valid: false }
       if (pathname === '/api/workspace' && method === 'GET' && error.accountAccess) result.accountAccess = error.accountAccess
       return json(result, error.status || 500)

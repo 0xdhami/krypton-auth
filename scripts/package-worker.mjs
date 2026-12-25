@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { build } from 'esbuild'
 
 const sourceArchive = 'frontend/source.tar.gz'
 execFileSync(process.platform === 'win32' ? 'tar.exe' : 'tar', [
-  '-czf', sourceArchive, '.gitignore', 'LICENSE', 'NOTICE', 'README.md',
+  '-czf', sourceArchive, '.gitignore', '.gitattributes', 'LICENSE', 'NOTICE', 'README.md', 'vercel.json', 'api', 'server',
   'package.json', 'package-lock.json', 'index.html', 'vite.config.js',
   'drizzle.config.js', 'db', 'drizzle', 'src', 'worker', 'scripts', 'public', 'tests', '.env.example',
 ], { stdio: 'inherit' })
@@ -28,6 +28,8 @@ for (const file of readdirSync('frontend', { recursive: true, withFileTypes: tru
 }
 files['/LICENSE'] = [readFileSync('LICENSE').toString('base64'), 'text/plain; charset=utf-8']
 files['/NOTICE'] = [readFileSync('NOTICE').toString('base64'), 'text/plain; charset=utf-8']
+copyFileSync('LICENSE', 'frontend/LICENSE')
+copyFileSync('NOTICE', 'frontend/NOTICE')
 const assetSource = `
 const assets = ${JSON.stringify(files)}
 export default function asset(route, method) {
@@ -41,13 +43,13 @@ export default function asset(route, method) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
   }
-  if (route === '/source.tar.gz') headers['Content-Disposition'] = 'attachment; filename="license-console-source.tar.gz"'
+  if (route === '/source.tar.gz') headers['Content-Disposition'] = 'attachment; filename="licensify-source.tar.gz"'
   return new Response(method === 'HEAD' ? null : Uint8Array.from(atob(bytes), char => char.charCodeAt(0)), { headers })
 }
 `
 
 await build({
-  entryPoints: ['worker/index.js'],
+  entryPoints: ['worker/sites.js'],
   outfile: 'dist/server/index.js',
   format: 'esm',
   platform: 'browser',

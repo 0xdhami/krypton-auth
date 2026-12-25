@@ -26,7 +26,7 @@ export function markedArchive(filename, body, trace, appId) {
   // Mark the delivery wrapper so the original binary remains byte-for-byte intact.
   for (const [name, data] of [
     ['download/' + filename, new Uint8Array(body)],
-    ['license-trace.txt', encoder.encode('License Console delivery trace\nTrace: ' + trace + '\nApplication: ' + appId + '\n')],
+    ['license-trace.txt', encoder.encode('Licensify delivery trace\nTrace: ' + trace + '\nApplication: ' + appId + '\n')],
   ]) {
     const encoded = encoder.encode(name)
     const checksum = crc32(data)

@@ -2,6 +2,7 @@ node_modules/
 dist/
 frontend/
 .wrangler/
+.vercel/
 .env*
 !.env.example
 *.tar.gz

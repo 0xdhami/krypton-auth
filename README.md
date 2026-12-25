@@ -1,11 +1,11 @@
-# License Console
+# Licensify
 
-License Console is an adaptation of the New API web console at commit
+Licensify is an adaptation of the New API web console at commit
 `4ad62ad84f00b8cefd7634b31d5367b698616291`. It reuses New API's theme and card
 components, follows the console's inset layout and overview, and replaces
 its gateway views with application, license, device, activity, and integration
-views. The new implementation uses React, Vite,
-Cloudflare Workers, and D1.
+views. The application uses JavaScript, React, Vite, CSS, SQL, and a small
+set of TypeScript components inherited from New API.
 
 Frontend design and development by New API contributors.
 [Original project](https://github.com/QuantumNous/new-api).
@@ -19,7 +19,50 @@ Font Awesome 7.3.0 icons were selected from the
 Free solid release and are served as SVG symbols under [CC BY 4.0](public/font-awesome-license.txt).
 The text face retains the [SIL Open Font License](public/geist-license.txt).
 
-## Build
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/` | React console, shared UI, and customer and reseller portal features |
+| `worker/` | Licensing, sessions, accounts, files, and integrations |
+| `api/` and `server/` | Vercel API, owner login, and storage adapters |
+| `db/` and `drizzle/` | Postgres schema and Cloudflare D1 migrations |
+| `public/` | Fonts, icons, and asset licenses |
+| `scripts/` and `tests/` | Build tools, owner credential generation, and backend tests |
+
+## Deploy on Vercel
+
+1. In [Vercel New Project](https://vercel.com/new), import
+   [0xdhami/Licensify](https://github.com/0xdhami/Licensify). Set the project
+   name to `licensify`, leave Root Directory at the repository root, and
+   use the **Other** framework preset. The repo config sets the build
+   command and output directory.
+2. Create a [Neon Postgres database](https://vercel.com/marketplace/neon/neon).
+   Run [db/vercel.sql](db/vercel.sql) in its SQL Editor, then connect the
+   database to the Vercel project or add its connection URL as `DATABASE_URL`.
+3. In a local clone, run `node scripts/owner-credentials.mjs`. Save the
+   generated owner password in a password manager. Add these **Production**
+   environment variables in Vercel and deploy.
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Neon connection URL from step 2 |
+   | `LICENSIFY_OWNER_EMAIL` | Your email for the console account and audit records |
+   | `LICENSIFY_OWNER_PASSWORD_HASH` | Generated salt and password hash, including the colon |
+   | `CONSOLE_VAULT_KEY` | Generated vault key. Keep it stable across deployments |
+
+4. Open the production URL and sign in with the generated owner password.
+   Customers and resellers use their own portal accounts. Team sign-in and
+   Sites MCP require the Sites deployment. A new Postgres database starts
+   empty. Existing Sites licenses, customers, and files require a separate
+   migration.
+
+For private releases, protected files, and support attachments, configure
+a private [Cloudflare R2 bucket](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/)
+with `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and
+`R2_SECRET_ACCESS_KEY`. Licensify caps uploads through Vercel at 4 MiB.
+
+## Build for Sites
 
 Run `npm ci` and `npm run build`. Supply a Sites hosting manifest at
 `.openai/hosting.json` with the project's ID, D1 binding `DB`, R2 binding

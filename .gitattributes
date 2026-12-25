@@ -1,0 +1,4 @@
+/drizzle/meta/** linguist-generated
+/public/console-icons.svg linguist-generated
+/db/*.sql linguist-detectable
+/drizzle/*.sql linguist-detectable
