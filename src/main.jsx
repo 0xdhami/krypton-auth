@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import {
   AppStack, AppWindow, ArrowDownToLine, Check, ChevronDown, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
-  DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseTicket, Package,
-  PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
+  Customer, DeviceChip, History, KeyRound, Laptop, LicenseTicket, OverviewTiles, Package,
+  PanelLeft, Plus, RotateCcw, Search, ShieldCheck, ShoppingBag, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
 import { ThemeToggle, SectionTabs } from './components/Navigation'
@@ -20,14 +20,14 @@ import './style.css'
 
 const navigation = [
   ['Workspace', [
-    ['Overview', LayoutDashboard, [['dashboard', 'Dashboard'], ['analytics', 'Analytics'], ['activity', 'Activity log']]],
+    ['Overview', OverviewTiles, [['dashboard', 'Dashboard'], ['analytics', 'Analytics'], ['activity', 'Activity log']]],
     ['Licenses', KeyRound, [['licenses', 'License keys'], ['devices', 'Devices'], ['sessions', 'Sessions'], ['resets', 'Device resets']]],
     ['Applications', AppWindow, [['applications', 'Applications'], ['settings', 'App settings'], ['rules', 'Access rules']]],
     ['Delivery', ArrowDownToLine, [['releases', 'Releases'], ['files', 'Protected files'], ['content', 'Texts & add-ons']]],
   ]],
   ['Business', [
-    ['Customers', FileList, [['customers', 'Customers'], ['support', 'Support inbox']]],
-    ['Sales', LicenseTicket, [['resellers', 'Resellers'], ['stores', 'Stores']]],
+    ['Customers', Customer, [['customers', 'Customers'], ['support', 'Support inbox']]],
+    ['Sales', ShoppingBag, [['resellers', 'Resellers'], ['stores', 'Stores']]],
   ]],
   ['Tools', [
     ['Integrations', CodeXml, [['api', 'Program API'], ['sdk', 'SDK examples'], ['developer', 'Credentials'], ['webhooks', 'Webhooks'], ['bots', 'Bots']]],

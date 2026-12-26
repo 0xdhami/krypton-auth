@@ -2,7 +2,7 @@ import { ActivationPlot } from '../components/ActivationPlot'
 import { useState } from 'react'
 import { ThemeToggle } from '../components/Navigation'
 import { Brand } from '../components/Brand'
-import { AppWindow, LayoutDashboard, Plus, Copy, ArrowDownToLine, KeyRound, Laptop, ShieldCheck } from '../icons'
+import { AppWindow, LayoutDashboard, OverviewTiles, Plus, Copy, ArrowDownToLine, KeyRound, Laptop, ShieldCheck } from '../icons'
 import './entry.css'
 
 export function EntryLayout({ children, landing = false }) {
@@ -52,7 +52,7 @@ function WorkspacePreview() {
 }
 
 const screens = [
-  ['Overview', LayoutDashboard], ['Licenses', KeyRound], ['Sessions', Laptop],
+  ['Overview', OverviewTiles], ['Licenses', KeyRound], ['Sessions', Laptop],
   ['Applications', AppWindow], ['Delivery', ArrowDownToLine],
 ]
 const sampleLists = {
