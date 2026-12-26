@@ -55,7 +55,7 @@
 .console-demo :is(th,td) { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: .875rem; }
 .console-demo th { color: var(--meta); font-weight: 400; font-size: .8125rem; }
 .console-demo :is(th,td):last-child { text-align: right; }
-.console-demo table[aria-label$="licenses" i] td:first-child { font-family: ui-monospace, Consolas, monospace; }
+.console-demo table[aria-label$="licenses" i] td:first-child { font-family: var(--font-code); }
 .console-demo [data-state] { display: inline-flex; align-items: center; gap: .375rem; padding: .1875rem .5rem; border-radius: 1rem; font-size: .8125rem; font-weight: 500; }
 .console-demo [data-state]::before { content: ''; width: .375rem; height: .375rem; border-radius: 50%; background: currentColor; }
 .console-demo [data-state=Active] { color: var(--positive); background: var(--positive-wash); }
@@ -118,7 +118,7 @@
   .demo-stats svg { height: 1.5rem; }
   .console-demo table :is(th,td) { font-size: .8125rem; padding-inline: .25rem; }
   .request-example > div { gap: .875rem; font-size: .875rem; padding-inline: .75rem; }
-  .request-example pre { padding: 1rem; font-size: .8125rem; }
+  .request-example pre { padding: 1rem; font-size: .875rem; }
 }
 @media (max-width: 24rem) {
   .demo-shell nav { grid-template-columns: 1.2fr 1.1fr 1.1fr .8fr 1fr; }

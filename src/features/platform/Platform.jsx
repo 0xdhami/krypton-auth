@@ -58,7 +58,7 @@ function ThreadMessages({ thread, path }) {
 function Field({ spec, row, apps }) {
   const { name, label, type, choices, initial, ...attributes } = spec
   const value = row?.[name] ?? initial ?? ''
-  const props = { ...attributes, name, className: 'control' }
+  const props = { ...attributes, name, className: name === 'key' ? 'control mono' : 'control' }
   return <label className={'field' + (type === 'checkbox' ? ' check-field' : '')}>
     {type !== 'checkbox' && <span>{label}</span>}
     {['application', 'select', 'applications', 'multi'].includes(type)
@@ -614,7 +614,7 @@ export function Portal({ kind, initialApp }) {
           {tab === 'keys' && <>
           <Card className="panel"><RecordForm title="Redeem a key" label="Redeem" fields={[field('key', 'License key', 'text', { required: true })]} saving={busy} submit={values => act('redeem', values)} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Your licenses</h2></div><Table rows={view.licenses} columns={[
-            ['License', 'key'], ['Status', row => badge(row.status)], ['Expiry', row => row.expiresAt ? date(row.expiresAt) : 'Lifetime'],
+            ['License', row => <code>{row.key}</code>], ['Status', row => badge(row.status)], ['Expiry', row => row.expiresAt ? date(row.expiresAt) : 'Lifetime'],
             ['Devices', row => <div className="actions">{row.devices.map(device => <Action key={device.id} disabled={busy} onClick={() => act('device-reset', { id: row.id, deviceId: device.id })}>Move {device.id}</Action>)}</div>],
           ]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Device reset requests</h2></div><Table rows={view.resets} columns={[['Device', 'deviceId'], ['Status', row => badge(row.status)], ['Requested', row => date(row.createdAt)]]} /></Card>
@@ -644,7 +644,7 @@ export function Portal({ kind, initialApp }) {
             <RecordForm title="Purchase keys" label="Purchase" fields={[field('id', 'Price', 'select', { required: true, choices: [['', 'Choose a price'], ...view.prices.map(price => [price.id, price.label + ' · ' + price.credits + ' credits per key'])] }), field('count', 'Quantity', 'number', { min: 1, max: 50, initial: 1 })]} saving={busy} submit={values => act('buy', values)} />
           </Card>
           {stock.length > 0 && <Card className="panel platform-form"><h3>New keys</h3><textarea className="control mono" readOnly value={stock.join('\n')} aria-label="New keys" /></Card>}
-          <Card className="panel"><div className="panel-heading"><h2>Purchased keys</h2></div><Table rows={view.licenses} columns={[['Key', 'key'], ['Application', row => view.apps.find(item => item.id === row.appId)?.name], ['Issued', row => date(row.createdAt)]]} /></Card>
+          <Card className="panel"><div className="panel-heading"><h2>Purchased keys</h2></div><Table rows={view.licenses} columns={[['Key', row => <code>{row.key}</code>], ['Application', row => view.apps.find(item => item.id === row.appId)?.name], ['Issued', row => date(row.createdAt)]]} /></Card>
           </>}
           {tab === 'credits' && (
           <Card className="panel"><div className="panel-heading"><h2>Credit ledger</h2></div><Table rows={view.ledger} columns={[['Action', 'type'], ['Credits', 'amount'], ['Balance', 'balance'], ['When', row => date(row.time)]]} /></Card>

@@ -17,6 +17,7 @@ import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
 import { Analytics, Dashboard } from './features/dashboard/Dashboard'
 import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
 import { licenseSource, sources, filterKeys } from './features/licenses/filters.js'
+import '@fontsource/jetbrains-mono/400.css'
 import './style.css'
 
 const navigation = [
