@@ -116,11 +116,11 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospac
   font: 700 2rem/1.125 "Space Grotesk", var(--font-ui-sans);
   letter-spacing: -.055em;
 }
-.top-left .brand { font-size: 1.375rem; }
-.brand-initial { display: inline-block; height: .92em; width: auto; vertical-align: baseline; margin-right: .025em; }
+.top-left .brand { font-size: 1.625rem; }
+.brand-initial { display: inline-block; height: 1em; width: auto; vertical-align: -.1em; margin-right: .035em; }
 .brand-auth { font-weight: 540; letter-spacing: -.045em; }
-.entry-header .brand { font-size: clamp(1.625rem, 8vw, 2.5rem); }
-.entry-footer .brand { font-size: clamp(1.375rem, 6vw, 1.75rem); }
+.entry-header .brand { font-size: clamp(1.625rem, 8vw, 3rem); }
+.entry-footer .brand { font-size: clamp(1.25rem, 6vw, 2rem); }
 .top-navigation { color: var(--muted-foreground); font-size: .9375rem; }
 .top-navigation a { padding: .5rem .75rem; border-radius: var(--control-radius); white-space: nowrap; }
 .top-navigation a:hover { color: var(--foreground); background: var(--surface); }
