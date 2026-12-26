@@ -44,7 +44,7 @@ const stateDescriptions = {
   activity: 'Review license changes and device activations.',
   api: 'Integrate license activation and check-ins into your software.',
   analytics: 'Track activations, sign-ins, key issuance, and usage over time.',
-  sdk: 'Download a client for automatic license checks or integrate directly with the Program API.',
+  sdk: 'Choose a language to download an SDK or integration example.',
 }
 const platformPages = new Set(['customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
 const restrictedPages = new Set(['resellers', 'stores', 'bots', 'developer', 'webhooks', 'team'])

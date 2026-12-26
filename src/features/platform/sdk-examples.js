@@ -1,6 +1,6 @@
 export const sdkExtensions = {
-  'Node.js': 'mjs', Python: 'py', 'cURL': 'sh', 'C#': 'cs', 'VB.NET': 'vb', Java: 'java',
-  'Kotlin / Android': 'kt', PHP: 'php', Dart: 'dart', 'C++': 'cpp', Delphi: 'dpr', Lua: 'lua',
+  'Node.js': 'mjs', Python: 'py', 'C#': 'cs', 'VB.NET': 'vb', Java: 'java',
+  'Kotlin / Android': 'kt', PHP: 'php', Dart: 'dart', 'C++': 'cpp', Delphi: 'dpr', Lua: 'lua', 'cURL': 'sh',
 }
 
 export function sdkExamples(base, appId) {

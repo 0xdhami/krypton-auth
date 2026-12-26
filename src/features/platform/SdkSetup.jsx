@@ -80,55 +80,72 @@ function downloadExample(source, file) {
 export function SdkSetup({ applications, copy, workspace }) {
   const [language, setLanguage] = useState('Node.js')
   const [showSource, setShowSource] = useState(false)
-  const [restLanguage, setRestLanguage] = useState('cURL')
   const [application, setApplication] = useState('')
   const appId = applications.find(item => item.id === application)?.id || applications[0]?.id || 'APP_ID'
   const endpoint = location.origin + programPath(workspace, '/v1/')
   const client = clients[language]
-  const rest = sdkExamples(endpoint, appId)
+  const examples = sdkExamples(endpoint, appId)
   const generated = client?.source(endpoint, appId)
-  const source = client ? (showSource ? generated : client.setup()) : rest[restLanguage]()
-  const grammar = client?.grammar || clients[restLanguage]?.grammar
-  const file = (showSource ? client?.file : client?.example) || (restLanguage === 'Java' ? 'LicenseClient' : 'license-example') + '.' + sdkExtensions[restLanguage]
+  const source = client ? (showSource ? generated : client.setup()) : examples[language]()
+  const grammar = client?.grammar
+  const file = client
+    ? (showSource ? client.file : client.example)
+    : (language === 'Java' ? 'LicenseClient' : 'license-example') + '.' + sdkExtensions[language]
 
   return <div className="page-content sdk-page">
-    <div className="sdk-settings">
-      <div className="sdk-picker" role="group" aria-label="Integration type">
-        {[...Object.keys(clients), 'REST API'].map(item => (
-          <button key={item} type="button" aria-pressed={language === item} onClick={() => setLanguage(item)}>{item}</button>
+    <Card className="panel sdk-card">
+      <div className="sdk-picker" role="group" aria-label="Language">
+        {Object.keys(sdkExtensions).map(item => (
+          <button key={item} type="button" aria-pressed={language === item} onClick={() => {
+            setLanguage(item)
+            setShowSource(false)
+          }}>{item}</button>
         ))}
       </div>
-      <label className="field sdk-app"><span>Application</span>
-        <select className="control" value={appId} onChange={event => setApplication(event.target.value)}>
-          {applications.length
-            ? applications.map(item => <option key={item.id} value={item.id}>{item.name}</option>)
-            : <option value="APP_ID">Application ID placeholder</option>}
-        </select>
-      </label>
-    </div>
-    <Card className="panel sdk-card">
       <header className="sdk-card-heading">
         <div>
-          <h2>{client ? language + ' SDK' : 'REST API examples'}</h2>
-          <p>{client ? client.runtime + ' · No dependencies' : 'HTTPS and JSON · Manage heartbeats in your app'}</p>
+          <h2>{language} {client ? 'SDK' : 'example'}</h2>
+          <p>{client ? client.runtime + ' · No dependencies' : 'HTTPS and JSON'}</p>
         </div>
-        {client && <button className="btn btn-primary" type="button" onClick={() => downloadExample(generated, client.file)}>Download SDK</button>}
+        <div className="sdk-settings">
+          <label className="field sdk-app"><span>Application</span>
+            <select className="control" value={appId} onChange={event => setApplication(event.target.value)}>
+              {applications.length
+                ? applications.map(item => <option key={item.id} value={item.id}>{item.name}</option>)
+                : <option value="APP_ID">Application ID placeholder</option>}
+            </select>
+          </label>
+          <button className="btn btn-primary" type="button" onClick={() => downloadExample(client ? generated : source, client ? client.file : file)}>
+            {client ? 'Download SDK' : 'Download example'}
+          </button>
+        </div>
       </header>
       <div className="sdk-body">
-        <p className="sdk-endpoint">API URL <code>{endpoint}</code></p>
-        {client ? <>
-          <p>Save <code>{client.file}</code> next to your app. Set <code>LICENSE_KEY</code>, <code>DEVICE_ID</code> to a stable installation ID, and <code>APP_VERSION</code>.</p>
-          <p>{language === 'Node.js'
-            ? 'Pass the signal to your app and stop licensed work when it aborts. Check signal.throwIfAborted() before starting protected work.'
-            : 'Provide the app functions shown below. Stop licensed work in the revocation callback and use the session state to gate new work.'}</p>
-          <p>The SDK checks in every 30 seconds. A failed check disables the session.</p>
-        </> : <label className="field sdk-app"><span>Example language</span>
-          <select className="control" value={restLanguage} onChange={event => setRestLanguage(event.target.value)}>
-            {Object.keys(rest).map(item => <option key={item}>{item}</option>)}
-          </select>
-        </label>}
-        <p>{workspace === 'sample' ? 'Set APP_SECRET to your Sandbox app secret.' : 'Set APP_SECRET if your app requires it.'} Keep it on a trusted server.</p>
-        {!client && <p>Supply the license key, stable installation ID, and app version. Repeat heartbeat every 30 seconds while access is active and stop access on failure.</p>}
+        <div className="sdk-guide">
+          <section>
+            <h3>Configure your app</h3>
+            <p>{client
+              ? <>Save <code>{client.file}</code> next to your app. Set <code>LICENSE_KEY</code>, <code>DEVICE_ID</code> (a stable installation ID), and <code>APP_VERSION</code>.</>
+              : 'Supply a license key, stable installation ID, and app version.'}
+              {' '}{workspace === 'sample'
+                ? <>Set <code>APP_SECRET</code> on your trusted server using your Sandbox app secret.</>
+                : <>Set <code>APP_SECRET</code> on your trusted server if your app requires it.</>}
+            </p>
+          </section>
+          <section>
+            <h3>Heartbeat every 30 seconds</h3>
+            <p>{client
+              ? <>The SDK checks in automatically and disables the session on failure. {language === 'Node.js'
+                ? <>Stop licensed work when the signal aborts. Call <code>signal.throwIfAborted()</code> before starting protected work.</>
+                : 'Stop licensed work in the revocation callback and check the session state before starting more.'}</>
+              : 'Send a heartbeat while access is active and stop licensed work if the check fails.'}</p>
+          </section>
+        </div>
+        <div className="sdk-endpoint">
+          <span>API URL</span>
+          <code>{endpoint}</code>
+          <button className="btn btn-outline" type="button" onClick={() => copy(endpoint)}>Copy URL</button>
+        </div>
         <div className="sdk-source">
           <div className="sdk-source-heading">
             <span>{file}</span>
@@ -141,7 +158,6 @@ export function SdkSetup({ applications, copy, workspace }) {
             ? <span dangerouslySetInnerHTML={{ __html: hljs.highlight(source, { language: grammar }).value }} />
             : source}</code></pre>
         </div>
-        {!client && <div><button className="btn btn-outline" type="button" onClick={() => downloadExample(source, file)}>Download example</button></div>}
       </div>
     </Card>
   </div>

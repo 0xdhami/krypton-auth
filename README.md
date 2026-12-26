@@ -134,7 +134,7 @@ or handler into your app's shutdown or access controls.
 Use `session.close()` to stop checking and end an active session. Python also
 supports a context manager. Supply your own stable installation ID and keep
 `APP_SECRET` on the trusted server. The clients only send licensing requests.
-Other languages can use the REST examples under the same page.
+Select another language on the same page to view and download its integration example.
 
 ### Integrations
 
