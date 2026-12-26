@@ -1,29 +1,38 @@
 import { ActivationPlot } from './components/ActivationPlot'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  AppStack, AppWindow, ArrowDownToLine, Check, ChevronDown, ChevronLeft,
+  AppStack, AppWindow, ArrowUpRight, ArrowDownToLine, Check, ChevronDown, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
   Customer, DeviceChip, History, KeyRound, Laptop, LicenseTicket, OverviewTiles, Package,
   PanelLeft, Plus, RotateCcw, Search, ShieldCheck, ShoppingBag, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
-import { ThemeToggle, SectionTabs } from './components/Navigation'
+import { SectionTabs } from './components/Navigation'
+import { Appearance } from './components/Appearance'
+import { PasswordField } from './components/Access'
 import { Brand } from './components/Brand'
+import { LightField } from './components/LightField'
 import { emptyWorkspace, statusOf, statuses } from './model'
 import { AnalyticsBreakdown, PlatformPage, Portal } from './features/platform/Platform'
-import { SdkSetup } from './features/platform/SdkSetup'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
 import { Analytics, Dashboard } from './features/dashboard/Dashboard'
 import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
 import { licenseSource, sources, filterKeys } from './features/licenses/filters.js'
 import '@fontsource/jetbrains-mono/400.css'
 import './style.css'
+import './features/workspace.css'
+import './features/entry.css'
+import './features/landing/home.css'
+import './features/glass.css'
+import './features/appearance.css'
+
+const SdkSetup = lazy(() => import('./features/platform/SdkSetup').then(module => ({ default: module.SdkSetup })))
 
 const navigation = [
   ['Workspace', [
     ['Overview', OverviewTiles, [['dashboard', 'Dashboard'], ['analytics', 'Analytics'], ['activity', 'Activity log']]],
-    ['Licenses', KeyRound, [['licenses', 'License keys'], ['devices', 'Devices'], ['sessions', 'Sessions'], ['resets', 'Device resets']]],
+    ['Licenses', KeyRound, [['licenses', 'License keys', 'Keys'], ['devices', 'Devices'], ['sessions', 'Sessions'], ['resets', 'Device resets', 'Resets']]],
     ['Applications', AppWindow, [['applications', 'Applications'], ['settings', 'App settings'], ['rules', 'Access rules']]],
     ['Delivery', ArrowDownToLine, [['releases', 'Releases'], ['files', 'Protected files'], ['content', 'Texts & add-ons']]],
   ]],
@@ -32,13 +41,29 @@ const navigation = [
     ['Sales', ShoppingBag, [['resellers', 'Resellers'], ['stores', 'Stores']]],
   ]],
   ['Tools', [
-    ['Integrations', CodeXml, [['api', 'Program API'], ['sdk', 'SDKs'], ['developer', 'Credentials'], ['webhooks', 'Webhooks'], ['bots', 'Bots']]],
+    ['Integrations', CodeXml, [['api', 'Program API', 'API'], ['sdk', 'SDKs'], ['developer', 'Credentials'], ['webhooks', 'Webhooks'], ['bots', 'Bots']]],
     ['Administration', ShieldCheck, [['team', 'Team access'], ['mcp', 'Assistant reviews']]],
   ]],
 ]
 const pages = Object.fromEntries(navigation.flatMap(([, sections]) => sections.flatMap(([, , tabs]) => tabs)))
 const stateDescriptions = {
-  dashboard: 'License activity and upcoming renewals',
+  dashboard: 'License activity and upcoming renewals.',
+  sessions: 'Review connected devices and end active sessions.',
+  resets: 'Review customer requests to move a license to a new device.',
+  settings: 'Configure sign-in, device limits, and updates for each application.',
+  rules: 'Manage which devices and locations can access your applications.',
+  releases: 'Publish app versions and manage update availability.',
+  files: 'Manage downloads for licensed customers.',
+  content: 'Manage remote text and optional features by application.',
+  customers: 'Manage customer accounts and portal access.',
+  support: 'Read and respond to customer requests.',
+  resellers: 'Manage partner accounts, stock, and balances.',
+  stores: 'Connect a store and review incoming orders.',
+  developer: 'Manage API access for your tools and services.',
+  webhooks: 'Send workspace events to your services and review delivery attempts.',
+  bots: 'Manage your Telegram and Discord connections.',
+  team: 'Manage workspace members and permissions.',
+  mcp: 'Review assistant requests and your Sites connection.',
   licenses: 'Issue, import and manage keys across your applications.',
   applications: 'Choose an app to view its keys or edit its details.',
   devices: 'Select a license to manage its devices.',
@@ -179,7 +204,8 @@ function WorkspaceInventory({ data, go, filter }) {
   ]
   return <Card className="panel workspace-inventory" aria-label="Workspace inventory">{items.map(([label, count, Icon, action]) =>
     <button key={label} type="button" onClick={action}>
-      <Icon size={18} /><span>{label}</span><strong>{fmt.format(count)}</strong>
+      <span className="inventory-icon"><Icon size={18} /></span><span>{label}</span>
+      <strong>{fmt.format(count)}</strong><ArrowUpRight className="inventory-link" size={15} />
     </button>)}</Card>
 }
 
@@ -258,10 +284,14 @@ function Field({ label, children }) {
 
 function Dialog({ title, description, close, children, side = false }) {
   const ref = useRef(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current
+    const trigger = document.activeElement
     dialog.showModal()
-    return () => dialog.close()
+    return () => {
+      dialog.close()
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    }
   }, [])
   return <dialog ref={ref} aria-label={title} className={side ? 'drawer' : 'modal'} onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === ref.current) close() }}>
     <div className="dialog-inner">
@@ -362,8 +392,8 @@ function Applications({ data, edit, filter, remove }) {
         </div>
       </details>}</div>
       <div><h2>{app.name}</h2><p>{app.description || 'Software application'}</p></div>
-      <div className="application-meta"><span><strong>{licenses.length}</strong> licenses</span><span><strong>{licenses.filter(license => statusOf(license) === 'Active').length}</strong> active</span></div>
-      <Button onClick={() => filter(app.id)}>View licenses</Button>
+      <div className="application-meta"><span>Licenses<strong>{fmt.format(licenses.length)}</strong></span><span>Active<strong>{fmt.format(licenses.filter(license => statusOf(license) === 'Active').length)}</strong></span></div>
+      <Button onClick={() => filter(app.id)}>View licenses <ArrowUpRight size={15} /></Button>
     </Card>
   })}</div>
 }
@@ -391,7 +421,7 @@ function Integration({ applications, copy, workspace, sites }) {
         {!applications.length && <option value="YOUR_APP_ID">Create an application to get its ID</option>}
         {applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
       </select></Field>
-      <div className="code-block"><pre>{snippet}</pre></div><div><Button icon={Copy} onClick={() => copy(snippet)}>Copy request</Button></div>
+      <div className="code-block" tabIndex={0} aria-label="Activation request"><pre>{snippet}</pre></div><div><Button icon={Copy} onClick={() => copy(snippet)}>Copy request</Button></div>
     </Card>
     <Card className="integration-card"><h2>Check access</h2><p>Send the same payload to <code>POST {endpoint('/check')}</code> periodically while your app is open. A successful response includes <code>valid</code>, the device ID, and an expiry timestamp in epoch milliseconds or <code>null</code> for lifetime access.</p>
       <p>Stop licensed access after a denial. An expired, paused, banned, or removed license or device returns HTTP 403.</p>
@@ -473,6 +503,7 @@ function App() {
     if (location.hash === '#overview') onHash()
     function onKey(event) {
       if (event.key === 'Escape') {
+        if (document.activeElement?.closest('#console-sidebar') && matchMedia('(max-width: 767px)').matches) sidebarToggle.current?.focus()
         setMenu(false)
         if (workspaceMenu.current) workspaceMenu.current.open = false
       }
@@ -494,11 +525,11 @@ function App() {
     if (contentRef.current) contentRef.current.scrollTop = 0
   }, [page, workspace])
   useLayoutEffect(() => {
-    if (focusSearch.current && searchRef.current) {
+    if (focusSearch.current && !menu && searchRef.current) {
       focusSearch.current = false
       searchRef.current.focus()
     }
-  }, [page, loaded])
+  }, [page, loaded, menu])
   useEffect(() => {
     const abort = new AbortController()
     localStorage.setItem(workspacePreference, workspace)
@@ -600,12 +631,13 @@ function App() {
     finally { setBusy(false) }
   }
   function openSearch() {
-    if (searchRef.current) {
+    setMenu(false)
+    if (searchRef.current && !contentRef.current?.inert) {
       searchRef.current.focus()
       return
     }
     focusSearch.current = true
-    go('licenses')
+    if (!searchRef.current) go('licenses')
   }
   function toggleSidebar() {
     if (mobile) {
@@ -708,7 +740,7 @@ function App() {
   const canIssue = writer && (!grants || grants.includes('issue'))
   const canExport = writer && (!grants || grants.includes('export'))
 
-  if (!role || loadError) return <EntryLayout><main className="entry-auth"><div className="entry-card">
+  if (!role || loadError) return <EntryLayout><main className="entry-auth entry-wrap" id="main"><div className="entry-card">
     <ShieldCheck size={24} className="entry-auth-icon" />
     <h1>{tenantId ? 'Krypton Auth workspace' : 'Admin sign-in'}</h1>
     {!loadError && <p role="status">Checking your sign-in…</p>}
@@ -718,7 +750,7 @@ function App() {
       event.preventDefault()
       ownerLogin('login', new FormData(event.currentTarget).get('password'))
     }}>
-      <Field label="Owner password"><input className="control" name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
+      <PasswordField label="Owner password" name="password" autoComplete="current-password" required maxLength={128} />
       {loginError && <p className="error" role="alert">{loginError}</p>}
       <Button variant="primary" type="submit" disabled={busy}>Sign in</Button>
     </form>}
@@ -739,21 +771,21 @@ function App() {
   ).filter(([, , tabs]) => tabs.length)]).filter(([, sections]) => sections.length)
   const current = groups.flatMap(([, sections]) => sections).find(([, , tabs]) => tabs.some(([id]) => id === page))
 
+  const sectionTabs = current && <SectionTabs key={current[0]} label={current[0]} tabs={current[2]} active={page} />
   return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
+    <LightField />
     <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
     <header className="topbar">
       <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" aria-expanded={mobile ? menu : !collapsed} onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand href="#dashboard" />
       </div>
+      {!mobile && sectionTabs}
       <div className="top-right">
-        <nav className="top-navigation" aria-label="Top navigation">
-          <a href="#api">Integration guide</a>
-        </nav>
         <button className="top-search" aria-label="Search licenses" onClick={openSearch}><Search size={19} /><span>Search licenses</span><kbd>Ctrl K</kbd></button>
-        <ThemeToggle />
+        <Appearance dashboard />
         <button className="avatar" aria-label="Account" title={account} onClick={() => open({ kind: 'account' })}>{account.charAt(0).toUpperCase()}</button>
       </div>
     </header>
-    <aside className="sidebar" id="console-sidebar">
+    <aside className="sidebar" id="console-sidebar" inert={mobile && !menu}>
       <details className="workspace-picker" ref={workspaceMenu}>
         <summary title="Switch workspace" aria-label={'Switch workspace, ' + workspaceName}><span className="workspace-icon"><Package size={16} /></span><span className="workspace-text"><strong>{workspaceName}</strong><small>{workspace === 'sample' ? 'Example data' : 'Production licenses'}</small></span><ChevronsUpDown size={14} /></summary>
         <div className="workspace-options">
@@ -770,12 +802,12 @@ function App() {
             </a>)}
         </div>)}
       </nav>
-      <div className="sidebar-foot"><button aria-label="About this console" title="About this console" onClick={() => open({ kind: 'about' })}><CircleHelp size={18} /><span>About this console</span></button></div>
+      <div className="sidebar-foot"><a className="guide-link" href="#api" aria-label="Integration guide" title="Integration guide" onClick={() => setMenu(false)}><CodeXml size={18} /><span>Integration guide</span></a><button aria-label="About this console" title="About this console" onClick={() => open({ kind: 'about' })}><CircleHelp size={18} /><span>About this console</span></button></div>
     </aside>
-    {menu && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMenu(false)} />}
-    <main className="content-inset" id="console-content" inert={mobile && menu} ref={contentRef} tabIndex={-1}>
-      {current && <SectionTabs key={current[0]} label={current[0]} tabs={current[2]} active={page} />}
-      <div className="page-heading"><div><h1>{pages[page]}</h1>{!platformPages.has(page) && <p>{stateDescriptions[page]}</p>}</div>
+    {menu && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => { setMenu(false); sidebarToggle.current?.focus() }} />}
+    <main className="content-inset" data-page={page} id="console-content" inert={mobile && menu} ref={contentRef} tabIndex={-1}>
+      {mobile && sectionTabs}
+      <div className="page-heading"><div><h1>{pages[page]}</h1>{stateDescriptions[page] && <p>{stateDescriptions[page]}</p>}</div>
         <div className="page-actions" aria-busy={!loaded}>
           {['dashboard', 'analytics'].includes(page) && <Button disabled={!loaded || busy || !!modal} onClick={() => dashboardRefresh.current?.()} icon={RotateCcw}>Refresh</Button>}
           {page === 'dashboard' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
@@ -785,7 +817,7 @@ function App() {
         </div>
       </div>
       {!loaded && !loadError && <LoadingView page={page} />}
-      {loaded && page === 'dashboard' && <Dashboard key={workspace} data={data} go={go} open={openLicense} refreshStatus={dashboardSync}
+      {loaded && page === 'dashboard' && <Dashboard key={workspace} filter={filterLicenses} data={data} go={go} open={openLicense} refreshStatus={dashboardSync}
         setup={<SetupGuide data={data} go={go} issue={issue} canIssue={canIssue} createApp={() => role === 'owner' ? open({ kind: 'app' }) : go('applications')} />}
         inventory={<WorkspaceInventory data={data} go={go} filter={filterLicenses} />}
         recentLicenses={<RecentLicenses data={data} open={openLicense} filter={filterLicenses} />}
@@ -846,7 +878,7 @@ function App() {
         {events.length > logLimit && <div className="pagination"><Button onClick={() => setLogLimit(logLimit + 25)}>Load more</Button></div>}
       </Card>}
       {loaded && page === 'api' && <Integration key={workspace} applications={data.applications} workspace={workspace} sites={!passwordLogin && !tenantId} copy={copy} />}
-      {loaded && page === 'sdk' && <SdkSetup key={workspace} applications={data.applications} workspace={workspace} copy={copy} />}
+      {loaded && page === 'sdk' && <Suspense fallback={<LoadingView page="sdk" />}><SdkSetup key={workspace} applications={data.applications} workspace={workspace} copy={copy} /></Suspense>}
       {loaded && platformPages.has(page) && <PlatformPage key={page + workspace} page={page} data={data} mutate={mutate} busy={busy} role={role} grants={grants} workspace={workspace} reload={() => setReload(reload + 1)} />}
       {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><div className="actions"><a href={portalPath('customer')}>Customer portal</a><a href={portalPath('reseller')}>Reseller portal</a><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></div></footer>}
     </main>
@@ -915,4 +947,6 @@ if (path === '/login' || path === '/signup') view = <WorkspaceSignIn register={p
 if ((path === '/' || tenantId) && (portal === 'customer' || portal === 'reseller')) {
   view = <Portal kind={portal} initialApp={queryParams.get('app') || ''} />
 }
+if (path === '/login' || path === '/signup') document.title = (path === '/login' ? 'Sign in' : 'Create an account') + ' · Krypton Auth'
+if (portal === 'customer' || portal === 'reseller') document.title = (portal === 'customer' ? 'Customer' : 'Reseller') + ' portal · Krypton Auth'
 createRoot(document.getElementById('root')).render(view)

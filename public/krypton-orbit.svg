@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="none">
+<defs>
+  <radialGradient id="light">
+    <stop offset=".29" stop-color="#003c70" stop-opacity="0"/>
+    <stop offset=".60" stop-color="#00468c" stop-opacity=".22"/>
+    <stop offset=".675" stop-color="#40b8fb" stop-opacity=".24"/>
+    <stop offset=".687" stop-color="#028af5" stop-opacity=".32"/>
+    <stop offset=".7" stop-color="#04142b" stop-opacity="0"/>
+    <stop offset=".733" stop-color="#063f75" stop-opacity=".62"/>
+    <stop offset=".778" stop-color="#0075fd" stop-opacity=".96"/>
+    <stop offset=".796" stop-color="#52d8ff"/>
+    <stop offset=".805" stop-color="#007be1"/>
+    <stop offset=".816" stop-color="#003369" stop-opacity=".72"/>
+    <stop offset=".824" stop-color="#00081d" stop-opacity=".01"/>
+    <stop offset=".846" stop-color="#00254b" stop-opacity=".48"/>
+    <stop offset=".87" stop-color="#0075b5"/>
+    <stop offset=".886" stop-color="#01daee"/>
+    <stop offset=".899" stop-color="#65effb"/>
+    <stop offset=".906" stop-color="#b9fbff"/>
+    <stop offset=".912" stop-color="#44e6f6"/>
+    <stop offset=".931" stop-color="#009dc0"/>
+    <stop offset=".94" stop-color="#003659" stop-opacity=".16"/>
+    <stop offset=".944" stop-color="#051623" stop-opacity="0"/>
+    <stop offset=".976" stop-color="#0064b5" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#002745" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="shade" x1="0" y1=".6" x2=".98" y2=".24">
+    <stop offset=".2" stop-color="#000"/><stop offset=".47" stop-color="#444"/><stop offset=".74" stop-color="#fff"/><stop offset=".98" stop-color="#444"/>
+  </linearGradient>
+  <mask id="m"><path fill="url(#shade)" d="M0 0h1200v900H0Z"/></mask>
+</defs>
+<g mask="url(#m)">
+  <ellipse cx="300" cy="382" rx="810" ry="567" transform="rotate(-23 300 382)" fill="url(#light)"/>
+</g>
+</svg>

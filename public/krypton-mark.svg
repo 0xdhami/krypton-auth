@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -1 40 40">
-  <style>
-    svg { fill: #181a1d }
-    @media (prefers-color-scheme: dark) { svg { fill: #f5f6f7 } }
-  </style>
-  <path d="M0 5L9 0V33L0 38Z" />
-  <path d="M11 16L24 1H36L11 29Z" />
-  <path d="M16 26L22 19L36 37H24Z" />
+  <defs><linearGradient id="ice" gradientUnits="userSpaceOnUse" x2="36" y2="20">
+    <stop stop-color="#0075ff" /><stop offset="1" stop-color="#00e1ee" />
+  </linearGradient></defs>
+  <path fill="url(#ice)" d="M0 5L9 0V33L0 38Z" />
+  <path fill="url(#ice)" d="M11 16L24 1H36L11 29Z" />
+  <path fill="url(#ice)" d="M16 26L22 19L36 37H24Z" />
 </svg>

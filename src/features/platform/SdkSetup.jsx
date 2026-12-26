@@ -20,18 +20,18 @@ import { programPath } from '../../lib/routes'
 import { sdkExamples, sdkExtensions } from './sdk-examples'
 
 const languages = {
-  'Node.js': { grammar: javascript, id: 'javascript', indent: 2, hue: 142 },
-  Python: { grammar: python, id: 'python', indent: 4, hue: 212 },
-  'C#': { grammar: csharp, id: 'csharp', indent: 4, hue: 282 },
-  'VB.NET': { grammar: vbnet, id: 'vbnet', indent: 4, hue: 255 },
-  Java: { grammar: java, id: 'java', indent: 2, hue: 22 },
-  'Kotlin / Android': { grammar: kotlin, id: 'kotlin', indent: 4, hue: 320 },
-  PHP: { grammar: php, id: 'php', indent: 4, hue: 242 },
-  Dart: { grammar: dart, id: 'dart', indent: 2, hue: 188 },
-  'C++': { grammar: cpp, id: 'cpp', indent: 2, hue: 227 },
-  Delphi: { grammar: delphi, id: 'delphi', indent: 2, hue: 2 },
-  Lua: { grammar: lua, id: 'lua', indent: 2, hue: 263 },
-  cURL: { grammar: bash, id: 'bash', indent: 2, hue: 161 },
+  'Node.js': { grammar: javascript, id: 'javascript', hue: 142 },
+  Python: { grammar: python, id: 'python', hue: 212 },
+  'C#': { grammar: csharp, id: 'csharp', hue: 282 },
+  'VB.NET': { grammar: vbnet, id: 'vbnet', hue: 255 },
+  Java: { grammar: java, id: 'java', hue: 22 },
+  'Kotlin / Android': { grammar: kotlin, id: 'kotlin', hue: 320 },
+  PHP: { grammar: php, id: 'php', hue: 242 },
+  Dart: { grammar: dart, id: 'dart', hue: 188 },
+  'C++': { grammar: cpp, id: 'cpp', hue: 227 },
+  Delphi: { grammar: delphi, id: 'delphi', hue: 2 },
+  Lua: { grammar: lua, id: 'lua', hue: 263 },
+  cURL: { grammar: bash, id: 'bash', hue: 161 },
 }
 
 for (const { grammar, id } of Object.values(languages)) {
@@ -90,18 +90,6 @@ with LicenseSession(
   },
 }
 
-function IndentGuides({ source, indent }) {
-  const guides = source.split('\n').flatMap((line, row) => {
-    const spaces = line.match(/^ */)[0].length
-    return Array.from({ length: Math.floor(spaces / indent) }, (_, depth) => {
-      const column = depth * indent
-      return <span key={row + ':' + column} className="sdk-indent-guide"
-        style={{ insetBlockStart: row + 'lh', insetInlineStart: column + 'ch' }} />
-    })
-  })
-  return <span className="sdk-indent-guides" aria-hidden="true">{guides}</span>
-}
-
 function downloadExample(source, file) {
   const url = URL.createObjectURL(new Blob([source], { type: 'text/plain' }))
   const link = document.createElement('a')
@@ -121,7 +109,7 @@ export function SdkSetup({ applications, copy, workspace }) {
   const examples = sdkExamples(endpoint, appId)
   const generated = client?.source(endpoint, appId)
   const source = client ? (showSource ? generated : client.setup()) : examples[language]()
-  const { hue, id, indent } = languages[language]
+  const { hue, id } = languages[language]
   const file = client
     ? (showSource ? client.file : client.example)
     : (language === 'Java' ? 'LicenseClient' : 'license-example') + '.' + sdkExtensions[language]
@@ -158,9 +146,9 @@ export function SdkSetup({ applications, copy, workspace }) {
         </div>
       </div>
       <pre className="code-block sdk-code" tabIndex={0} aria-label={file} style={{ '--sdk-hue': hue }}>
-        <code><IndentGuides source={source} indent={indent} /><span dangerouslySetInnerHTML={{
+        <code dangerouslySetInnerHTML={{
           __html: hljs.highlight(source, { language: id }).value,
-        }} /></code>
+        }} />
       </pre>
     </Card>
     <Card className="panel sdk-notes" aria-labelledby="sdk-notes-title">

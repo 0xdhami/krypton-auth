@@ -1,10 +1,13 @@
 import { apiPath, portalPath, programPath } from '../../lib/routes'
 import { useState, useEffect } from 'react'
 import { Card } from '../../upstream/card'
-import { ThemeToggle, SectionTabs } from '../../components/Navigation'
+import { SectionTabs } from '../../components/Navigation'
+import { Appearance } from '../../components/Appearance'
+import { PasswordField } from '../../components/Access'
+import { LightField } from '../../components/LightField'
 import { Brand } from '../../components/Brand'
 import { statusOf } from '../../model'
-import { Plus, RotateCcw, Upload } from '../../icons'
+import { Inbox, Search, Plus, RotateCcw, Upload } from '../../icons'
 
 const date = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 const money = value => new Intl.NumberFormat().format(value)
@@ -59,6 +62,7 @@ function Field({ spec, row, apps }) {
   const { name, label, type, choices, initial, ...attributes } = spec
   const value = row?.[name] ?? initial ?? ''
   const props = { ...attributes, name, className: name === 'key' ? 'control mono' : 'control' }
+  if (type === 'password') return <PasswordField label={label} {...props} />
   return <label className={'field' + (type === 'checkbox' ? ' check-field' : '')}>
     {type !== 'checkbox' && <span>{label}</span>}
     {['application', 'select', 'applications', 'multi'].includes(type)
@@ -69,7 +73,7 @@ function Field({ spec, row, apps }) {
       : type === 'textarea' ? <textarea {...props} rows={3} defaultValue={value} />
       : type === 'checkbox'
         ? <><input type="checkbox" name={name} defaultChecked={!!value} /><span>{label}</span></>
-        : <input {...props} type={type} defaultValue={type === 'password' ? '' : value} />}
+        : <input {...props} type={type} spellCheck={!['email','key','username'].includes(name)} defaultValue={value} />}
   </label>
 }
 
@@ -127,14 +131,15 @@ function Table({ columns, rows, empty = 'No records yet.' }) {
   const matching = search ? rows.filter(row => Object.values(row).some(value => ['string', 'number'].includes(typeof value) && String(value).toLowerCase().includes(search))) : rows
   const start = Math.min(offset, Math.max(0, Math.floor((matching.length - 1) / 12) * 12))
   return <>
-    {rows.length > 0 && <div className="filters"><input className="control" aria-label="Search records" placeholder="Search records" value={query} onChange={event => { setQuery(event.target.value); setOffset(0) }} /></div>}
+    {rows.length > 0 && <div className="filters"><label className="search-field"><Search size={16} /><input type="search" aria-label="Search records" placeholder="Search records…" value={query} onChange={event => { setQuery(event.target.value); setOffset(0) }} /></label></div>}
     {matching.length > 0 && <div className="table-wrap"><table>
       <thead><tr>{columns.map(([name]) => <th key={name}>{name}</th>)}</tr></thead>
       <tbody>{matching.slice(start, start + 12).map((row, index) => <tr key={row.id || index}>
         {columns.map(([name, value]) => <td data-label={name} key={name}>{typeof value === 'function' ? value(row) : row[value] ?? '—'}</td>)}
       </tr>)}</tbody>
     </table></div>}
-    {matching.length === 0 && <p className="empty">{search ? 'No matching records.' : empty}</p>}
+    {matching.length === 0 && <p className="empty" role="status">{search ? <Search size={24} /> : <Inbox size={25} />}{search ? 'No matching records.' : empty}
+      {search && <button type="button" className="text-action" onClick={() => setQuery('')}>Clear search</button>}</p>}
     {matching.length > 12 && <div className="pagination">
       <span>{start + 1}–{Math.min(start + 12, matching.length)} of {matching.length}</span>
       <div><Action disabled={start === 0} onClick={() => setOffset(start - 12)}>Previous</Action>
@@ -593,10 +598,12 @@ export function Portal({ kind, initialApp }) {
     finally { setBusy(false) }
   }
   return <div className="portal-shell">
-    <header className="topbar"><Brand /><div className="actions"><ThemeToggle />{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</div></header>
-    <main className={view ? 'portal-main' : 'portal-main portal-login'}>
+    <a className="skip-link" href="#portal-main">Skip to content</a>
+    <LightField />
+    <header className="topbar"><Brand /><div className="actions"><Appearance dashboard={!!view} />{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</div></header>
+    <main id="portal-main" data-kind={kind} data-tab={view ? tab : undefined} className={view ? 'portal-main' : 'portal-main portal-login'}>
       {view && <SectionTabs label={title} tabs={tabs} active={tab} onSelect={setTab} />}
-      <div className="page-heading"><div><h1>{title}</h1>{view && <p>{view.app?.portalWelcome || view.account.preferences?.displayName || view.account.username}</p>}</div>
+      <div className="page-heading"><div><h1>{title}</h1>{!view && <p>{register ? 'Create an account for your application.' : customer ? 'Sign in to manage your licenses and devices.' : 'Sign in to manage your license stock.'}</p>}{view && <p>{view.app?.portalWelcome || view.account.preferences?.displayName || view.account.username}</p>}</div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}{notice && <p className="portal-notice" role="status">{notice}</p>}
       {view && tab === 'account' && <PortalSecurity view={view} busy={busy} act={act} result={securityResult} />}

@@ -28,7 +28,6 @@
 .dashboard-trend { display: flex; flex: 0 0 clamp(2.75rem, 6vw, 4.25rem); gap: 1px; align-items: flex-end; height: 1.5rem; }
 .dashboard-trend span { flex: 1; min-width: 0; height: max(2px, var(--bar-size)); background: var(--raised); border-radius: 1px; }
 .dashboard-trend .has-value { background: var(--plot-current); }
-.workspace-inventory button strong { font-family: Manrope, var(--font-ui-sans); }
 @media (prefers-reduced-motion: no-preference) {
   .dashboard-trend span { transform-origin: bottom; animation: trend-rise 350ms var(--ease-out); }
   @keyframes trend-rise { from { transform: scaleY(.05); } }
@@ -43,7 +42,8 @@
   display: flex; align-items: flex-start; gap: .75rem; padding: .875rem 1rem; border: 1px solid var(--line);
   border-radius: var(--card-radius); background: var(--warning-wash); color: var(--warning);
 }
-.dashboard-reset-alert { background: var(--card); color: var(--foreground); }
+.dashboard-reset-alert { background: color-mix(in srgb, var(--warning-wash) 45%,var(--card)); color: var(--foreground); border-color: color-mix(in srgb,var(--warning) 22%,var(--line)); }
+.dashboard-reset-alert > svg { color: var(--warning); }
 .dashboard-alert > svg { flex: none; margin-top: .125rem; }
 .dashboard-alert > div { min-width: 0; flex: 1; }
 .dashboard-alert p, .dashboard-alert li span { color: var(--muted-foreground); font-size: .875rem; }
@@ -52,14 +52,42 @@
 .dashboard-alert li { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
 .workspace-inventory { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .analytics-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.workspace-inventory button { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .5rem; padding: 1.25rem; text-align: start; color: var(--muted-foreground); }
-.workspace-inventory button strong { grid-column: 1 / -1; font-size: 1.75rem; font-weight: 550; line-height: 1.15; letter-spacing: -.025em; color: var(--foreground); }
-.workspace-inventory button svg { height: 1rem; width: 1rem; }
+.workspace-inventory button {
+  display: grid; grid-template-columns: 1fr auto; align-items: center;
+  padding: 1.15rem 1.25rem; gap: .6rem; text-align: start; color: var(--muted-foreground); font-size: .875rem;
+}
+.workspace-inventory button strong { grid-column: 1; font: 650 2.05rem/1 var(--display); letter-spacing: -.04em; color: var(--foreground); }
+.inventory-icon { display: grid; place-items: center; grid-area: 1 / 2; border-radius: .45rem; width: 1.85rem; height: 1.85rem; color: var(--accent); background: var(--accent-wash); }
+.workspace-inventory button:nth-child(2) .inventory-icon { color: var(--positive); background: var(--positive-wash); }
+.workspace-inventory button:nth-child(3) .inventory-icon { color: var(--plot-alt); background: color-mix(in srgb,currentColor 12%,transparent); }
+.workspace-inventory button:nth-child(4) .inventory-icon { color: var(--warning); background: var(--warning-wash); }
+.inventory-link { color: var(--meta); justify-self: center; }
+.workspace-inventory button:hover .inventory-link { color: var(--accent); transform: translate(1px,-1px); }
 .workspace-inventory button + button { border-inline-start: 1px solid var(--line); }
 .workspace-inventory button:hover { background: var(--surface); }
 .workspace-inventory button:focus-visible { outline-offset: -3px; }
-.workspace-inventory svg { flex: none; color: var(--accent); }
-.licensing-analytics .chart { min-height: clamp(13rem, 25vw, 19rem); }
+.dashboard-summary { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); gap: var(--section-gap); }
+.summary-chart .panel-heading { padding-block: .8rem .25rem; }
+.summary-chart .text-action { display: inline-flex; align-items: center; gap: .25rem; font-size: .85rem; padding-right: 0; }
+.summary-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .35rem var(--panel-gutter) 0; color: var(--muted-foreground); font-size: .8rem; }
+.summary-controls strong { font: 640 1.9rem var(--display); color: var(--foreground); }
+.summary-controls select.control { width: auto; margin-left: auto; font-size: .82rem; padding-block: .25rem; min-height: 2.1rem; }
+.summary-chart .chart { flex: 1; min-height: 13rem; }
+.mix-bar { display: flex; align-items: stretch; height: .625rem; gap: 3px; margin: .75rem var(--panel-gutter) 1rem; }
+.mix-bar span, .mix-rows i { background: var(--meta); border-radius: .25rem; }
+.license-mix .active { background: var(--positive); }
+.license-mix .unused { background: var(--accent); }
+.license-mix .expired { background: var(--meta); }
+.license-mix .paused { background: var(--warning); }
+.license-mix .banned { background: var(--negative); }
+.mix-rows { padding: 0 .75rem .875rem; }
+.mix-rows button {
+  display: grid; grid-template-columns: .5rem 1fr auto 3.25rem; gap: .65rem; width: 100%; text-align: start;
+  padding: .65rem .5rem; font-size: .88rem; align-items: center; border-radius: .5rem;
+}
+.mix-rows button:hover { background: var(--surface); }
+.mix-rows i { width: .5rem; height: .5rem; }
+.mix-rows span { color: var(--muted-foreground); text-align: end; font-size: .82rem; }
 .dashboard-workload { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: stretch; }
 .dashboard-workload .panel { min-width: 0; }
 .dashboard-rows { display: grid; align-content: start; padding: 0 var(--panel-gutter) .5rem; }
@@ -93,4 +121,11 @@
   .dashboard-alert { flex-wrap: wrap; }
 }
 
-@media (max-width: 25rem) { .workspace-inventory svg { display: none; } .workspace-inventory button { grid-template-columns: 1fr; } }
+@media (max-width: 66rem) { .dashboard-summary { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 40rem) {
+  .workspace-inventory button { grid-template-columns: 1fr auto; font-size: .81rem; padding: .875rem; }
+  .inventory-icon { grid-area: 2 / 2; }
+  .inventory-link { display: none; }
+  .workspace-inventory button span:not(.inventory-icon) { grid-column: 1 / -1; }
+  .summary-controls { gap: .4rem; }
+}

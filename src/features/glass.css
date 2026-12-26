@@ -1,0 +1,158 @@
+/* The page and the console share one continuous light field. Only the
+   surfaces over it diffuse light, leaving text and controls crisp. */
+:root {
+  --brand-blue: #0078ef;
+  --brand-cyan: #00a2ce;
+  --glass-bar: rgb(245 251 255 / 60%);
+  --glass-pane: rgb(255 255 255 / 76%);
+  --glass-edge: rgb(13 85 129 / 17%);
+  --glass-sheen: rgb(255 255 255 / 32%);
+  --glass-input: rgb(246 252 255 / 63%);
+  --flow: radial-gradient(ellipse 260% 240% at -70% -88%,
+    transparent 58%, #0067e31a 62%, #0b8fff8a 64.2%, #00295338 66%,
+    transparent 67%, #0267a590 68.8%, #02d8f9 70%, #72f8ff 70.5%, #00a3c9 71.5%,
+    #00294f33 73%, transparent 74%, #002963aa 75.5%, #0075f5 77.4%, #29c6ff 78.6%,
+    #0c71e4 79.1%, #07243d44 81.5%, transparent 84%, #0086eb50 86%, transparent 89%);
+}
+:root.dark {
+  --brand-blue: #008cff;
+  --brand-cyan: #0ce0f3;
+  --glass-bar: rgb(10 20 29 / 50%);
+  --glass-pane: rgb(7 15 23 / 59%);
+  --glass-input: rgb(3 12 20 / 43%);
+  --glass-edge: rgb(187 232 255 / 15%);
+  --glass-sheen: rgb(195 235 255 / 7%);
+}
+
+/* Keep a hint of the blue light in the console, with a denser tint behind data rows. */
+.dark .shell {
+  --glass-bar: rgb(10 20 29 / 70%);
+  --glass-pane: rgb(9 17 25 / 74%);
+  --glass-input: rgb(3 12 20 / 60%);
+  --console-filter: blur(26px) saturate(110%);
+}
+.dark .shell .panel:has(.table-wrap) { --glass-pane: rgb(9 17 25 / 82%); }
+
+.shell, .portal-shell { isolation: isolate; background: var(--background); }
+.shell > .light-field, .portal-shell:has(.portal-main:not(.portal-login)) > .light-field { display: none; }
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not (prefers-reduced-transparency: reduce) {
+    :is(.entry:has(.entry-auth),.portal-shell,.shell) > .light-field {
+      background-image: var(--flow);
+      background-size: 100% 100%;
+    }
+    :root:not(.dark) :is(.entry:has(.entry-auth),.portal-shell) > .light-field { opacity: .42; }
+    .entry:has(.entry-auth) .light-field::before, .portal-shell .light-field::before { opacity: .27; }
+    .entry:has(.entry-auth) .light-field::after, .portal-shell .light-field::after { opacity: .13; }
+    .entry-header, .topbar, .shell::before, .demo-title, .demo-shell nav {
+      background: var(--glass-bar);
+      -webkit-backdrop-filter: var(--console-filter, blur(18px) saturate(145%));
+      backdrop-filter: var(--console-filter, blur(18px) saturate(145%));
+      border-color: var(--glass-edge);
+    }
+    .entry-header { box-shadow: inset 0 -1px var(--glass-edge); }
+    .console-demo { background: transparent; border-color: var(--glass-edge); }
+    .demo-shell nav button[aria-pressed=true], .demo-stats > div, .console-demo table,
+    :is(.entry-card,.portal-main,.shell,.feature-panel) :is(.control,.search-field,.top-search),
+    .workspace-picker summary, .range-select, .term-choices {
+      background-color: var(--glass-input);
+      border-color: var(--glass-edge);
+      -webkit-backdrop-filter: blur(10px) saturate(130%);
+      backdrop-filter: blur(10px) saturate(130%);
+    }
+    .console-demo table { border-radius: .55rem; }
+    .entry .entry-card, .portal-shell .portal-main.portal-login {
+      box-shadow: inset 0 1px var(--glass-sheen), 0 20px 70px #00142238;
+    }
+    .dark :is(.entry-card,.portal-main.portal-login) {
+      --muted-foreground: #d6e2ed; --meta: #b5c9d9;
+      --accent: #7cecff; --glass-edge: rgb(178 222 250 / 36%);
+      --glass-pane: rgb(5 14 22 / 62%);
+    }
+    .dark :is(.entry-card,.portal-main.portal-login) .control {
+      border-color: #b8e3ff59;
+    }
+    .dark :is(.entry-card,.portal-main.portal-login) .control:focus { border-color: #54dfff; }
+    .demo-title { box-shadow: inset 0 1px var(--glass-sheen); }
+    .license-specimen, .feature-panel, .request-example, .home-faq details,
+    .entry .entry-card, .portal-shell .portal-main.portal-login {
+      background: var(--glass-pane);
+      border-color: var(--glass-edge);
+      -webkit-backdrop-filter: blur(22px) saturate(135%);
+      backdrop-filter: blur(22px) saturate(135%);
+    }
+    .demo-shell .demo-content {
+      background-color: var(--glass-pane);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+    }
+    .home-faq details { padding-inline: var(--content-pad); border: 1px solid var(--glass-edge); border-radius: .85rem; }
+    .home-faq details + details { margin-top: .65rem; }
+    .dark .home-environments > div {
+      background: linear-gradient(105deg,#00233f99,#070f1799);
+      -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+    }
+    .demo-stats > div, .console-demo th {
+      background: color-mix(in srgb, var(--surface) 58%, transparent);
+      border-color: var(--glass-edge);
+    }
+    .dark :is(.demo-title,.demo-shell nav,.demo-content,.topbar,.sidebar) {
+      --muted-foreground: #d0dce6;
+      --meta: #b1c3d2;
+    }
+    .dark :is(.demo-shell nav button[aria-pressed=true], .nav-group a[aria-current]) {
+      color: #71eaff; background: #0076c844; box-shadow: inset 0 0 0 1px #3fcfff24;
+    }
+
+    .shell > .light-field, .portal-shell:has(.portal-main:not(.portal-login)) > .light-field { display: block; }
+    /* Diffuse the artwork itself, including the gaps between panels. */
+    .shell > .light-field {
+      inset: -2rem;
+      filter: blur(clamp(16px, 2.8vmin, 32px)) saturate(.8) hue-rotate(var(--turn, 0deg));
+      opacity: .26;
+    }
+    .dark .shell > .light-field { opacity: .56; }
+    .shell > .light-field::before { inset: -15% -5% -14% -7%; }
+    .shell > .light-field::after { inset: -20% 9% -10% -4%; }
+    .shell .content-inset {
+      background-color: color-mix(in srgb, var(--background) 40%, transparent);
+    }
+    .dark .shell .content-inset { background-color: color-mix(in srgb, var(--background) 50%, transparent); }
+    .portal-shell:has(.portal-main:not(.portal-login)) > .light-field { opacity: .55; }
+    :where(.shell,.portal-main:not(.portal-login)) :is(.panel,.metrics,.integration-card,.application-card) {
+      background-color: var(--glass-pane);
+      border-color: var(--glass-edge);
+      -webkit-backdrop-filter: var(--console-filter, blur(18px) saturate(135%));
+      backdrop-filter: var(--console-filter, blur(18px) saturate(135%));
+    }
+    .application-card:has(details[open]) { position: relative; z-index: 2; }
+    .modal, .drawer, .toast, .workspace-options, #home-menu {
+      background-color: color-mix(in srgb, var(--card) 80%, transparent);
+      -webkit-backdrop-filter: blur(24px) saturate(135%);
+      backdrop-filter: blur(24px) saturate(135%);
+    }
+    .dark :is(.content-inset,.portal-main:not(.portal-login)) { --muted-foreground: #c9d9e5; --meta: #afc4d5; }
+    .dark :is(.content-inset,.portal-main) .page-heading {
+      text-shadow: 0 1px 5px #00111f, 0 0 15px #03080c;
+    }
+    .dark .page-heading button { text-shadow: none; }
+    :is(.control:focus, .search-field:focus-within) { border-color: var(--accent); }
+    @media (min-width: 48rem) {
+      /* Keep the filter outside the sidebar so its fixed workspace menu can extend beyond it. */
+      .shell::before { content: ""; grid-area: 2 / 1; pointer-events: none; }
+    }
+    @media (max-width: 47.99rem) {
+      .menu-open .sidebar {
+        background: color-mix(in srgb, var(--sidebar) 78%, transparent);
+        -webkit-backdrop-filter: blur(20px);
+        backdrop-filter: blur(20px);
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .light-field { display: none !important; }
+  .entry .entry-card, .portal-shell .portal-main.portal-login { background: var(--card); backdrop-filter: none; }
+}

@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
-export function ActivationPlot({ points }) {
+export function ActivationPlot({ points, labelText = 'device activations' }) {
   const id = useId()
   const [cursor, setCursor] = useState(null)
   const last = points.length - 1
@@ -22,8 +22,8 @@ export function ActivationPlot({ points }) {
     <div className="chart-y" aria-hidden="true">{ticks.map(tick => <span key={tick}>{tick}</span>)}</div>
     <div className="plot">
       <div className="gridlines" aria-hidden="true">{ticks.map(tick => <i key={tick} />)}</div>
-      {!peak ? <p className="chart-empty">No device activations in this period</p> :
-        <div className="plot-track" role="slider" tabIndex={0} aria-label="Daily device activations"
+      {!peak ? <p className="chart-empty">No {labelText} in this period</p> :
+        <div className="plot-track" role="slider" tabIndex={0} aria-label={'Daily ' + labelText}
           aria-valuemin={0} aria-valuemax={last} aria-valuenow={selected} aria-valuetext={label(selected)}
           onPointerDown={inspect} onPointerMove={inspect} onPointerLeave={() => setCursor(null)}
           onFocus={() => setCursor(i => i ?? last)} onBlur={() => setCursor(null)}
@@ -38,7 +38,7 @@ export function ActivationPlot({ points }) {
               <stop offset="1" stopColor="currentColor" stopOpacity=".015" />
             </linearGradient></defs>
             <path d={path+' L100 100 L0 100 Z'} fill={'url(#'+id+')'} />
-            <path d={path} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+            <path d={path} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
           </svg>
           <span className="plot-point" style={{left:x(selected)+'%',top:y(selected)+'%'}} />
           {cursor !== null && <>
