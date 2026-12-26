@@ -125,7 +125,13 @@ function initGlass(canvas,image) {
       float t=p.y-.73*p.x+.20*sin(2.62*p.x+.9*p.y)+wave;
       float m=t+.31*r.y-.27*r.x;
       vec4 bake=texture2D(studio,uv);
+      // Suppress the duplicate texture edges only where the arms meet the stem.
+      vec2 stem=vec2(p.x-.36*p.y+.27,p.y);
+      float upper=length((stem-vec2(.0,.26))/vec2(.145,.31));
+      float lower=length((stem-vec2(.0,-.23))/vec2(.145,.29));
+      float joint=1.-smoothstep(.66,1.,min(upper,lower));
       vec3 base=mix(ink+.23*blue,bake.rgb,bake.a);
+      base=mix(base,ink+blue*(.19+.27*abs(p.y)),joint);
       float across=p.x-.4*p.y+.42*r.y+.13*r.x+wave;
       float reflection=.57*band(m,-.74,.39)+.65*band(m,.82,.34);
       vec3 body=base*vec3(.94,.975,.99);
@@ -144,6 +150,9 @@ function initGlass(canvas,image) {
       float gloss=p.x-.68*p.y-sweep;
       result+=ice*(.12*band(gloss,0.,.18)+.043*band(gloss,.24,.056))*(1.-edge);
       result*=.94+.06*mat.x;
+      // Lift only deep reflections, leaving the bright glass edges intact.
+      float shadow=1.-smoothstep(.05,.41,result.g);
+      result+=vec3(.046,.135,.295)*shadow;
       gl_FragColor=vec4(result,1.);
     }`);
   gl.linkProgram(program);
@@ -256,13 +265,20 @@ export function initStudio(art) {
       stop();
       return;
     }
-    if (!resolution || !image.naturalWidth || paused) { art.classList.remove("live"); crystal.style.transform = ""; return; }
+    if (paused) {
+      art.classList.remove('live');
+      art.classList.add('fallback');
+      crystal.style.transform = '';
+      return;
+    }
+    if (!resolution || !image.complete || !image.naturalWidth) return;
     if (!initialized) {
       initialized = true;
       try { renderer = initGlass(canvas,image); }
       catch (error) { console.warn('Using the pre-rendered logo',error); }
     }
     draw();
+    art.classList.toggle('fallback',!renderer);
     art.classList.toggle('live',Boolean(renderer));
   }
   function setPaused(value) {
@@ -322,7 +338,7 @@ export function initStudio(art) {
     event.preventDefault();
     renderer = null;
     glint = null;
-    art.classList.remove('live');
+    art.classList.replace('live','fallback');
     draw();
   });
   listen(canvas,'webglcontextrestored',()=>{initialized=false;sync();});
