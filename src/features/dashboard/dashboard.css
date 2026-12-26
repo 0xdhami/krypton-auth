@@ -28,6 +28,16 @@
 .dashboard-trend { display: flex; flex: 0 0 clamp(2.75rem, 6vw, 4.25rem); gap: 1px; align-items: flex-end; height: 1.5rem; }
 .dashboard-trend span { flex: 1; min-width: 0; height: max(2px, var(--bar-size)); background: var(--raised); border-radius: 1px; }
 .dashboard-trend .has-value { background: var(--plot-current); }
+.workspace-inventory button strong { font-family: Manrope, var(--font-ui-sans); }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-trend span { transform-origin: bottom; animation: trend-rise 350ms var(--ease-out); }
+  @keyframes trend-rise { from { transform: scaleY(.05); } }
+  .panel.dashboard-metric { transition: border-color 180ms, transform 180ms var(--ease-out); }
+  .panel.dashboard-metric:focus-within { border-color: var(--accent); }
+  @media (hover:hover) {
+    .panel.dashboard-metric:hover { transform: translateY(-2px); border-color: var(--input-line); }
+  }
+}
 .dashboard-alerts { display: grid; gap: .625rem; }
 .dashboard-alert {
   display: flex; align-items: flex-start; gap: .75rem; padding: .875rem 1rem; border: 1px solid var(--line);
@@ -48,7 +58,7 @@
 .workspace-inventory button + button { border-inline-start: 1px solid var(--line); }
 .workspace-inventory button:hover { background: var(--surface); }
 .workspace-inventory button:focus-visible { outline-offset: -3px; }
-.workspace-inventory svg { flex: none; color: var(--muted-foreground); }
+.workspace-inventory svg { flex: none; color: var(--accent); }
 .licensing-analytics .chart { min-height: clamp(13rem, 25vw, 19rem); }
 .dashboard-workload { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: stretch; }
 .dashboard-workload .panel { min-width: 0; }
@@ -78,7 +88,6 @@
 @media (max-width: 40rem) {
   .workspace-inventory button { padding: 1rem; gap: .375rem; font-size: .875rem; }
   .workspace-inventory button strong { font-size: 1.5rem; }
-  .licensing-analytics .chart .bar-caption { font-size: .75rem; }
   .setup-heading { flex-wrap: wrap; }
   .dashboard-rows { padding-inline: 1rem; }
   .dashboard-alert { flex-wrap: wrap; }

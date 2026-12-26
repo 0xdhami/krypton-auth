@@ -150,7 +150,14 @@ function stateLabel(data, session) {
   if (data.applications.some(app => app.id === session.appId && app.disabled)) return 'Blocked'
   return Date.now() - session.last > 120_000 ? 'Disconnected' : 'Live'
 }
-const badge = value => <span className={'status ' + (['Live', 'Enabled', 'Approved', 'Published'].includes(value) ? 'active' : value === 'Waiting' || value === 'Disconnected' ? 'expired' : '')}>{value}</span>
+const badgeTone = {
+  Active: 'active', Live: 'active', Enabled: 'active', Approved: 'active', Published: 'active',
+  Connected: 'active', Online: 'active', Delivered: 'active', Paid: 'active',
+  Pending: 'unused', Waiting: 'unused', 'Awaiting setup': 'unused', Unused: 'unused',
+  Paused: 'paused', Disabled: 'paused', Disconnected: 'paused',
+  Expired: 'expired', Rejected: 'banned', Blocked: 'banned', Revoked: 'banned', Banned: 'banned', Failed: 'banned',
+}
+const badge = value => <span className={'status ' + (badgeTone[value] || '')}>{value}</span>
 const enabled = row => badge(row.enabled ? 'Enabled' : 'Disabled')
 
 export function AnalyticsBreakdown({ data, since, now }) {

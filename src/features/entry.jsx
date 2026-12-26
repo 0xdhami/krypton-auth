@@ -1,14 +1,16 @@
+import { ActivationPlot } from '../components/ActivationPlot'
+import { CrystalMark } from './CrystalMark'
 import { useState } from 'react'
 import { ThemeToggle } from '../components/Navigation'
 import { Brand } from '../components/Brand'
-import { ArrowDownToLine, KeyRound, Laptop, ShieldCheck } from '../icons'
+import { AppWindow, LayoutDashboard, Plus, Copy, ArrowDownToLine, KeyRound, Laptop, ShieldCheck } from '../icons'
 import './entry.css'
 
 export function EntryLayout({ children, landing = false }) {
   return <div className="entry">
     <header className="entry-header"><Brand />
       <nav aria-label="Main navigation">
-        {landing && <div className="home-links"><a href="#workflow">How it works</a><a href="#questions">FAQ</a></div>}
+        {landing && <div className="home-links"><a href="#tour">Demo</a><a href="#workflow">How it works</a><a href="#api">Developer API</a><a href="#questions">FAQ</a></div>}
         <ThemeToggle />
         {landing && <a href="/login" className="entry-link">Sign in</a>}
         {landing && <a href="/signup" className="btn btn-primary">Create account</a>}
@@ -30,7 +32,10 @@ const exampleCounts = [6, 12, 10, 13, 9, 17, 11, 8, 15, 11, 18, 21, 13, 10, 16, 
 function WorkspacePreview() {
   const [days, setDays] = useState(30)
   const counts = exampleCounts.slice(-days)
-  const max = Math.max(...counts)
+  const points = counts.map((count, i) => {
+    const day = new Date()
+    return { count, day: day.setDate(day.getDate() - days + i + 1) }
+  })
   return <section className="preview" aria-label="Example workspace">
     <div className="preview-top"><span>Example workspace</span><span>Atlas Studio</span></div>
     <div className="preview-body">
@@ -41,51 +46,103 @@ function WorkspacePreview() {
         </div>
       </div>
       <p aria-live="polite"><strong>{counts.reduce((sum, n) => sum + n, 0)}</strong> in the last {days} days</p>
-      <div className="preview-bars" aria-hidden="true">
-        {counts.map((value, index) => <i key={index} title={value + ' activations'} style={{ height: value / max * 100 + '%' }} />)}
-      </div>
-      <div className="preview-axis"><span>{days - 1} days ago</span><span>Today</span></div>
+      <ActivationPlot key={days} points={points} />
     </div>
     <div className="preview-key"><KeyRound size={16} /><code>ATL–••••–7F2C</code><span className="status active"><i />Active</span></div>
   </section>
 }
 
-function LicenseDemo() {
-  const [connected, setConnected] = useState([true, false])
-  const count = connected.filter(Boolean).length
-  return <section className="license-demo" id="demo" aria-label="Interactive license example">
-    <div className="demo-map">
-      <div className="license-print">
-        <svg className="engraving" viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true">
-          {Array.from({length: 49}, (_, i) => <path key={i}
-            d={`M -10 ${156+i*2} C 134 ${255-i*4} 295 ${-68+i*7} 410 ${52+i*3}`} />)}
-        </svg>
-        <div><KeyRound size={20} />Atlas Studio <span>Pro</span></div>
-        <code>ATL–8X4M–7F2C</code>
-        <div className="license-stub"><span aria-live="polite">{count} of 2 devices</span>
-          <svg viewBox="0 0 96 22" aria-hidden="true">{[0,3,8,10,14,21,24,28,33,35,41,46,50,54,56,63,68,71,76,79,85,90,94].map((x,i)=>
-            <rect key={x} x={x} width={[1,3,1,2,4][i%5]} height="22" />)}</svg>
+const screens = [
+  ['Overview', LayoutDashboard], ['Licenses', KeyRound], ['Sessions', Laptop],
+  ['Applications', AppWindow], ['Delivery', ArrowDownToLine],
+]
+const sampleLists = {
+  Sessions: [['Device', 'Application', 'Last check-in'], ['Studio PC', 'Atlas Studio', 'Just now'], ['MacBook Air', 'Orbit Desktop', '12s ago'], ['Office PC', 'Atlas Studio', '28s ago'], ['ThinkPad', 'Flux CLI', '42s ago']],
+  Applications: [['Application', 'Version', 'Active keys'], ['Atlas Studio', '2.4.0', '724'], ['Orbit Desktop', '1.8.1', '412'], ['Flux CLI', '3.0.2', '148']],
+  Delivery: [['Release', 'Version', 'Published'], ['Atlas Studio', '2.4.0', 'Today'], ['Flux CLI', '3.0.2', 'Yesterday'], ['Orbit Desktop', '1.8.1', '3 days ago'], ['Atlas Studio', '2.3.0', 'Last week']],
+}
+const initialKeys = [
+  ['ATL–7F2C', 'Atlas Studio', 'Active'], ['ORB–8X4M', 'Orbit Desktop', 'Unused'],
+  ['FLX–5K9T', 'Flux CLI', 'Active'], ['ATL–3R2Y', 'Atlas Studio', 'Paused'],
+]
+const stats = [
+  ['Active keys', '1,284', '0,23 9,20 18,21 27,13 36,16 45,11 54,13 63,6 72,8 81,4 90,5 100,1'],
+  ['Online now', '86', '0,17 9,12 18,17 27,8 36,13 45,9 54,16 63,10 72,14 81,6 90,11 100,4'],
+  ['Applications', '3'],
+]
+
+function ConsoleDemo() {
+  const [page, setPage] = useState('Overview')
+  const [issued, setIssued] = useState(0)
+  const keys = Array.from({length: Math.min(issued, 4)}, (_, i) =>
+    ['ATL–' + (1000 + issued - i), 'Atlas Studio', 'Unused']).concat(initialKeys).slice(0,4)
+  const [columns, ...rows] = sampleLists[page] || [['Key', 'Application', 'Status'], ...keys]
+  return <section className="console-demo" id="demo" aria-label="Interactive workspace demo" tabIndex={-1}>
+    <div className="demo-title"><span><AppWindow size={16} /> Atlas Studio</span><span>Demo workspace</span></div>
+    <div className="demo-shell">
+      <nav aria-label="Demo navigation">{screens.map(([label, Icon]) =>
+        <button key={label} aria-pressed={page === label} onClick={event => { setPage(label); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }) }}>
+          <Icon size={16} />{label}
+        </button>)}</nav>
+      <div className="demo-content" key={page}>
+        <div className="demo-heading"><h2>{page}</h2>
+          {!sampleLists[page] && <button className="btn btn-primary" onClick={() => setIssued(n => n + 1)}><Plus size={13} /> New key</button>}
         </div>
+        {page === 'Overview' && <div className="demo-stats">{stats.map(([title, number, points]) =>
+          <div key={title}>{title}<strong>{number}</strong>
+            {points && <svg viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
+              <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+            </svg>}
+          </div>)}</div>}
+        {page === 'Overview' && <button className="demo-recent" onClick={() => setPage('Licenses')}>Recent licenses <span aria-hidden="true">→</span></button>}
+        <table key={page} aria-label={page === 'Overview' ? 'Recent licenses' : page}>
+          <thead><tr>{columns.map(name => <th key={name}>{name}</th>)}</tr></thead>
+          <tbody>{rows.map(row => <tr key={row.join('-')}>{row.map((text,i) =>
+            <td key={i}>{columns[i] === 'Status' ? <span data-state={text}>{text}</span> : text}</td>)}</tr>)}</tbody>
+        </table>
+        <p role="status">{!sampleLists[page] && issued ? 'Sample key ' + keys[0][0] + ' created for Atlas Studio.' : 'Explore the tabs using sample data.'}</p>
       </div>
-      {['Desktop','Laptop'].map((name,i) => <div className="demo-device" key={name} data-connected={connected[i]}>
-        <svg viewBox="0 0 84 64" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-          <rect x="9" y="5" width="66" height="43" rx="4" />
-          <path d={i ? 'M9 48 2 55Q2 59 7 59H77Q82 59 82 55L75 48' : 'M36 48 34 58H50L48 48M25 58H59'} />
-          {connected[i] && <path d="m33 26 6 6 12-13" stroke="var(--accent)" strokeWidth="3" />}
-        </svg>
-        <strong>{name}</strong>
-        <button className={'btn ' + (connected[i] ? 'btn-outline' : 'btn-primary')}
-          aria-label={(connected[i] ? 'Disconnect ' : 'Connect ') + name}
-          onClick={() => setConnected(prev => prev.map((value,j) => j === i ? !value : value))}>
-          {connected[i] ? 'Disconnect' : 'Connect'}
-        </button>
-      </div>)}
     </div>
-    <p>Try connecting a device. This demo uses a sample key.</p>
+  </section>
+}
+
+function IntegrationPreview() {
+  const [action, setAction] = useState('activate')
+  const [copied, setCopied] = useState('')
+  const snippet = [
+    'curl ' + location.origin + '/api/sandbox/' + action + ' \\',
+    '  -H "Authorization: Bearer $APP_SECRET" \\',
+    "  -H 'Content-Type: application/json' \\",
+    "  -d '{",
+    '    "appId": "YOUR_APP_ID",',
+    '    "key": "YOUR_LICENSE_KEY",',
+    '    "deviceId": "YOUR_DEVICE_ID",',
+    '    "version": "1.0.0"',
+    "  }'",
+  ].join('\n')
+  return <section className="home-workflow" id="api">
+    <div><h2>Connect your app to Krypton Auth</h2>
+      <p>Start in Sandbox. Create an application, generate a test key and set <code>APP_SECRET</code> on your server.</p>
+      <p>{action === 'activate' ? 'Activate the device when your customer enters a key. For timed licenses, this starts the clock.' :
+        'Check the same key and device while the app is running. If access is denied, stop the licensed features.'}</p>
+      <a className="entry-link" href="/signup">Set up a workspace →</a>
+    </div>
+    <div className="request-example">
+      <div>{['activate','check'].map(name => <button key={name} aria-pressed={name === action}
+        onClick={() => { setAction(name); setCopied('') }}>{name === 'activate' ? 'Activate' : 'Check access'}</button>)}
+        <button onClick={async () => {
+          try { await navigator.clipboard.writeText(snippet); setCopied('Copied') }
+          catch { setCopied('Select text') }
+        }}><Copy size={14} />{copied || 'Copy'}</button>
+      </div>
+      <pre><code>{snippet}</code></pre>
+    </div>
   </section>
 }
 
 const questions = [
+  ['How do I add licensing to an existing app?', 'Create an application in your workspace. Use the Program API or SDK examples under Integrations to activate a device and check access.'],
+  ['When does a timed license start?', 'The first successful device activation starts the timer. You can generate keys in advance without using up the license period.'],
   ['Can I try a license before giving it to a customer?', 'Yes. Use the Sandbox workspace to test a key and simulate an activation. Live licenses stay separate.'],
   ['What happens when a customer gets a new computer?', 'Review the device reset request in Licenses. Approving it frees a slot so the customer can activate the new computer.'],
   ['Can I offer both timed and lifetime access?', 'Yes. Choose a duration when you generate a key, or issue a lifetime license. You can also pause or revoke access later.'],
@@ -95,14 +152,24 @@ export function Landing() {
   return <EntryLayout landing>
     <main className="entry-home">
       <section className="entry-hero">
-        <h1>Control who can run<br /> your software.</h1>
+        <div>
+          <p className="home-kicker"><KeyRound size={17} />Software licensing</p>
+          <h1>Krypton <span>Auth</span></h1>
         <p className="entry-lead">Issue license keys, set device limits and deliver updates to your customers from one workspace.</p>
         <div className="entry-actions">
           <a className="btn btn-primary" href="/signup">Create account <span aria-hidden="true">→</span></a>
-          <a className="btn btn-outline" href="#demo">Try the demo</a>
+          <a className="btn btn-outline" href="#tour"><LayoutDashboard size={17} /> Explore demo</a>
         </div>
+        </div>
+        <CrystalMark />
       </section>
-      <LicenseDemo />
+      <section className="home-tour" id="tour">
+        <div>
+          <h2>Explore the workspace</h2>
+          <p>Generate a sample key, check which devices are online or browse recent releases. Everything here runs in your browser.</p>
+        </div>
+        <ConsoleDemo />
+      </section>
       <section id="workflow" className="home-workflow">
         <div>
           <h2>From purchase to first launch</h2>
@@ -114,6 +181,7 @@ export function Landing() {
         </div>
         <WorkspacePreview />
       </section>
+      <IntegrationPreview />
       <section className="home-faq" id="questions">
         <h2>Common questions</h2>
         <div>{questions.map(([title, answer]) => <details key={title}>

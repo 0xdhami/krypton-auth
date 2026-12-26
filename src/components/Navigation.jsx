@@ -5,7 +5,7 @@ export function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#0d0e0f' : '#ffffff'
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#030406' : '#f6f9ff'
     try { localStorage.setItem('lc-appearance', dark ? 'dark' : 'light') } catch {}
   }, [dark])
   const label = dark ? 'Switch to light mode' : 'Switch to dark mode'

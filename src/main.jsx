@@ -1,3 +1,4 @@
+import { ActivationPlot } from './components/ActivationPlot'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -50,8 +51,6 @@ const fmt = new Intl.NumberFormat()
 const bulkLimit = 50
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
-const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 function getPage() {
   const route = location.hash.slice(1)
   return Object.hasOwn(pages, route) && (!tenantId || !['team', 'mcp'].includes(route)) ? route : 'dashboard'
@@ -158,31 +157,12 @@ function ActivityList({ events, data }) {
 function ActivationChart({ points }) {
   const days = points.length
   const counts = points.map(point => point.count)
-  const scale = Math.max(4, Math.ceil(Math.max(...counts) / 4) * 4)
-  const ticks = [scale, scale * .75, scale * .5, scale * .25, 0]
   const total = counts.reduce((sum, value) => sum + value, 0)
   return <Card className="panel chart-card">
     <div className="panel-heading"><div><PanelTitle>Device activations</PanelTitle><p>First activations by device</p></div>
     </div>
     <div className="chart-total"><strong>{fmt.format(total)}</strong><span>activations in {days} days</span></div>
-    <div className="chart">
-      <div className="chart-y" aria-hidden="true">{ticks.map(tick => <span key={tick}>{tick}</span>)}</div>
-      <div className="plot">
-        <div className="gridlines" aria-hidden="true">{ticks.map(tick => <i key={tick} />)}</div>
-        {total === 0 && <p className="chart-empty">No device activations in this period</p>}
-        <div className="bars" style={{ '--columns': days }}>
-          {points.map(({ day: timestamp, count }, index) => {
-            const label = days === 7 ? weekday.format(timestamp) : shortDate.format(timestamp)
-            const interval = days === 7 ? 1 : Math.ceil(days / 5)
-            const show = index === days - 1 || (index % interval === 0 && index <= days - 1 - interval / 2)
-            return <div className="bar-slot" key={timestamp}>
-              <div className={'bar ' + (index === days - 1 ? 'today' : '')} title={shortDate.format(timestamp) + ' · ' + count + ' activations'} style={{ height: count / scale * 100 + '%' }} />
-              {show && <span className="bar-caption">{label}</span>}
-            </div>
-          })}
-        </div>
-      </div>
-    </div>
+    <ActivationPlot points={points} />
   </Card>
 }
 
