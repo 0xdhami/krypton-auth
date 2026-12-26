@@ -120,44 +120,43 @@ export function SdkSetup({ applications, copy, workspace }) {
           </button>
         </div>
       </header>
-      <div className="sdk-body">
-        <div className="sdk-guide">
-          <section>
-            <h3>Configure your app</h3>
-            <p>{client
-              ? <>Save <code>{client.file}</code> next to your app. Set <code>LICENSE_KEY</code>, <code>DEVICE_ID</code> (a stable installation ID), and <code>APP_VERSION</code>.</>
-              : 'Supply a license key, stable installation ID, and app version.'}
-              {' '}{workspace === 'sample'
-                ? <>Set <code>APP_SECRET</code> on your trusted server using your Sandbox app secret.</>
-                : <>Set <code>APP_SECRET</code> on your trusted server if your app requires it.</>}
-            </p>
-          </section>
-          <section>
-            <h3>Heartbeat every 30 seconds</h3>
-            <p>{client
-              ? <>The SDK checks in automatically and disables the session on failure. {language === 'Node.js'
-                ? <>Stop licensed work when the signal aborts. Call <code>signal.throwIfAborted()</code> before starting protected work.</>
-                : 'Stop licensed work in the revocation callback and check the session state before starting more.'}</>
-              : 'Send a heartbeat while access is active and stop licensed work if the check fails.'}</p>
-          </section>
+      <div className="sdk-source-heading">
+        <span>{file}</span>
+        <div className="actions">
+          {client && <button className="btn btn-outline" type="button" onClick={() => setShowSource(!showSource)}>{showSource ? 'Show quickstart' : 'Show SDK source'}</button>}
+          <button className="btn btn-outline" type="button" onClick={() => copy(source)}>Copy code</button>
         </div>
-        <div className="sdk-endpoint">
-          <span>API URL</span>
-          <code>{endpoint}</code>
-          <button className="btn btn-outline" type="button" onClick={() => copy(endpoint)}>Copy URL</button>
-        </div>
-        <div className="sdk-source">
-          <div className="sdk-source-heading">
-            <span>{file}</span>
-            <div className="actions">
-              {client && <button className="btn btn-outline" type="button" onClick={() => setShowSource(!showSource)}>{showSource ? 'Show quickstart' : 'Show SDK source'}</button>}
-              <button className="btn btn-outline" type="button" onClick={() => copy(source)}>Copy code</button>
-            </div>
-          </div>
-          <pre className="code-block" tabIndex={0} aria-label={file}><code>{grammar
-            ? <span dangerouslySetInnerHTML={{ __html: hljs.highlight(source, { language: grammar }).value }} />
-            : source}</code></pre>
-        </div>
+      </div>
+      <pre className="code-block sdk-code" tabIndex={0} aria-label={file}><code>{grammar
+        ? <span dangerouslySetInnerHTML={{ __html: hljs.highlight(source, { language: grammar }).value }} />
+        : source}</code></pre>
+    </Card>
+    <Card className="panel sdk-notes" aria-labelledby="sdk-notes-title">
+      <h2 id="sdk-notes-title">Integration notes</h2>
+      <div className="sdk-guide">
+        <section>
+          <h3>Configure your app</h3>
+          <p>{client
+            ? <>Save <code>{client.file}</code> next to your app. Set <code>LICENSE_KEY</code>, <code>DEVICE_ID</code> (a stable installation ID), and <code>APP_VERSION</code>.</>
+            : 'Supply a license key, stable installation ID, and app version.'}
+            {' '}{workspace === 'sample'
+              ? <>Set <code>APP_SECRET</code> on your trusted server using your Sandbox app secret.</>
+              : <>Set <code>APP_SECRET</code> on your trusted server if your app requires it.</>}
+          </p>
+        </section>
+        <section>
+          <h3>Heartbeat every 30 seconds</h3>
+          <p>{client
+            ? <>The SDK checks in automatically and disables the session on failure. {language === 'Node.js'
+              ? <>Stop licensed work when the signal aborts. Call <code>signal.throwIfAborted()</code> before starting protected work.</>
+              : 'Stop licensed work in the revocation callback and check the session state before starting more.'}</>
+            : 'Send a heartbeat while access is active and stop licensed work if the check fails.'}</p>
+        </section>
+      </div>
+      <div className="sdk-endpoint">
+        <span>API URL</span>
+        <code>{endpoint}</code>
+        <button className="btn btn-outline" type="button" onClick={() => copy(endpoint)}>Copy URL</button>
       </div>
     </Card>
   </div>

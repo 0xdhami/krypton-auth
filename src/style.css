@@ -413,17 +413,16 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
 .sdk-settings .btn, .sdk-endpoint .btn, .sdk-source-heading .btn { box-shadow: none; }
 .sdk-app.field { gap: .25rem; margin: 0; }
 .sdk-app select { width: min(16rem, 100%); }
-.sdk-body { display: grid; min-width: 0; gap: 1rem; padding: 0 var(--panel-gutter) var(--panel-gutter); }
+.panel.sdk-notes { display: grid; min-width: 0; gap: 1rem; padding: var(--panel-gutter); }
+.sdk-notes h2 { font-size: 1.125rem; font-weight: 600; }
 .sdk-guide {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: .75rem 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
+  gap: 1rem 1.5rem;
 }
-.sdk-guide h3 { margin-bottom: .25rem; font-size: .9375rem; font-weight: 600; }
-.sdk-guide p { color: var(--muted-foreground); font-size: .9375rem; line-height: 1.55; }
-.sdk-guide code, .sdk-endpoint code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: .8125rem; }
+.sdk-guide h3 { margin-bottom: .25rem; font-size: 1rem; font-weight: 600; }
+.sdk-guide p { color: var(--muted-foreground); font-size: 1rem; line-height: 1.55; }
+.sdk-guide code, .sdk-endpoint code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: .875rem; }
 .sdk-guide code { color: var(--foreground); }
 .sdk-endpoint {
   justify-content: flex-start;
@@ -435,41 +434,40 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
 .sdk-endpoint span, .sdk-source-heading span { color: var(--muted-foreground); font-weight: 500; }
 .sdk-endpoint code { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .sdk-endpoint button, .sdk-source-heading button { min-height: 2rem; padding: .25rem .625rem; font-size: .875rem; }
-.sdk-source {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--control-radius);
+.sdk-source-heading {
+  padding: .5rem var(--panel-gutter);
+  border-block: 1px solid var(--line);
 }
-.sdk-source-heading { padding: .5rem .75rem; border-bottom: 1px solid var(--line); }
-.sdk-source-heading span { font-size: .875rem; }
-.sdk-source .code-block {
+.sdk-source-heading span {
+  font: 400 .875rem "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+.sdk-card .sdk-code {
   --sdk-keyword: #7b2eb0;
   --sdk-string: #11663e;
   --sdk-call: #174fbb;
   --sdk-number: #92400e;
   margin: 0;
-  padding: .875rem;
+  padding: 1rem var(--panel-gutter);
   border: 0;
-  border-radius: 0;
+  border-radius: 0 0 calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px);
   font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
-  font-size: 1rem;
+  font-size: 1.0625rem;
   font-weight: 400;
   font-variant-ligatures: none;
-  line-height: 1.7;
+  line-height: 1.65;
 }
-.sdk-source .code-block code { font: inherit; }
-:root.dark .sdk-source .code-block {
+.sdk-code code { font: inherit; }
+:root.dark .sdk-card .sdk-code {
   --sdk-keyword: #c8a2ff;
   --sdk-string: #9bd6ad;
   --sdk-call: #92bcff;
   --sdk-number: #f4bd80;
 }
-.sdk-source :is(.hljs-keyword, .hljs-built_in) { color: var(--sdk-keyword); }
-.sdk-source :is(.hljs-string, .hljs-regexp) { color: var(--sdk-string); }
-.sdk-source :is(.hljs-title, .hljs-property, .hljs-attr) { color: var(--sdk-call); }
-.sdk-source :is(.hljs-number, .hljs-literal) { color: var(--sdk-number); }
-.sdk-source .hljs-comment { color: var(--muted-foreground); }
+.sdk-code :is(.hljs-keyword, .hljs-built_in) { color: var(--sdk-keyword); }
+.sdk-code :is(.hljs-string, .hljs-regexp) { color: var(--sdk-string); }
+.sdk-code :is(.hljs-title, .hljs-property, .hljs-attr) { color: var(--sdk-call); }
+.sdk-code :is(.hljs-number, .hljs-literal) { color: var(--sdk-number); }
+.sdk-code .hljs-comment { color: var(--muted-foreground); }
 
 .portal-login .platform-fields { grid-template-columns: minmax(0, 1fr); }
 .portal-login .actions .btn { width: 100%; }
