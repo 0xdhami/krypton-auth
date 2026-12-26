@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import {
   AnalyticsBars, AppStack, AppWindow, ArrowDownToLine, Check, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
-  DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseCertificate, LicenseTicket, Package, Palette,
-  OverviewTiles, PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
+  DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseTicket, Package, Palette,
+  PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
 import { Brand } from './components/Brand'
@@ -16,15 +16,14 @@ import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
 import './style.css'
 
 const navigation = [
-  ['Overview', [['overview', 'Overview', OverviewTiles], ['dashboard', 'Dashboard', LayoutDashboard], ['analytics', 'Analytics', AnalyticsBars], ['activity', 'Activity log', FileList]]],
+  ['Workspace', [['dashboard', 'Dashboard', LayoutDashboard], ['analytics', 'Analytics', AnalyticsBars], ['activity', 'Activity log', FileList]]],
   ['Selling', [['licenses', 'License keys', KeyRound], ['customers', 'Customers', FileList], ['resellers', 'Resellers', LicenseTicket], ['stores', 'Stores', AppStack], ['bots', 'Bots', CodeXml], ['support', 'Support inbox', FileList]]],
   ['Your app', [['applications', 'Applications', AppWindow], ['settings', 'App settings', PanelLeft], ['devices', 'Devices', Laptop], ['sessions', 'Sessions', History], ['resets', 'Device resets', RotateCcw], ['rules', 'Access rules', ShieldCheck], ['releases', 'Releases', Upload], ['files', 'Protected files', ArrowDownToLine], ['content', 'Texts & add-ons', FileList]]],
   ['Developer tools', [['api', 'Program API', CodeXml], ['sdk', 'SDK examples', CodeXml], ['developer', 'Developer credentials', KeyRound], ['webhooks', 'Webhooks', Upload], ['mcp', 'Assistant reviews', ShieldCheck], ['team', 'Team access', Package]]],
 ]
 const pages = Object.fromEntries(navigation.flatMap(([, items]) => items.map(item => [item[0], item[1]])))
 const stateDescriptions = {
-  overview: 'Set up licensing and manage access for your applications.',
-  dashboard: 'Monitor license usage, program sessions, and requests that need attention.',
+  dashboard: 'Set up applications, manage licenses, and track workspace activity.',
   licenses: 'Issue, import, and manage software license keys.',
   applications: 'Configure the software products you issue licenses for.',
   devices: 'View devices bound to a license and manage access.',
@@ -57,8 +56,11 @@ const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric'
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-const today = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime() }
-const getPage = () => Object.hasOwn(pages, location.hash.slice(1)) && (!tenantId || !['team', 'mcp'].includes(location.hash.slice(1))) ? location.hash.slice(1) : 'overview'
+function getPage() {
+  const route = location.hash.slice(1)
+  return Object.hasOwn(pages, route) && (!tenantId || !['team', 'mcp'].includes(route)) ? route : 'dashboard'
+}
+
 const appFor = (data, id) => data.applications.find(app => app.id === id)
 const dateOr = (value, fallback = '—') => value ? date.format(value) : fallback
 
@@ -150,23 +152,14 @@ function ActivityList({ events, data }) {
   })}</div>
 }
 
-function ActivationChart({ events }) {
-  const [range, setRange] = useState('7')
-  const days = Number(range)
-  const start = today() - (days - 1) * DAY
-  const counts = Array.from({ length: days }, () => 0)
-  for (const event of events) {
-    const index = Math.floor((event.time - start) / DAY)
-    if (event.type === 'Activation' && index >= 0 && index < days) counts[index]++
-  }
+function ActivationChart({ points }) {
+  const days = points.length
+  const counts = points.map(point => point.count)
   const scale = Math.max(4, Math.ceil(Math.max(...counts) / 4) * 4)
   const ticks = [scale, scale * .75, scale * .5, scale * .25, 0]
   const total = counts.reduce((sum, value) => sum + value, 0)
   return <Card className="panel chart-card">
     <div className="panel-heading"><div><PanelTitle>Device activations</PanelTitle><p>First activations by device</p></div>
-      <div className="range-select" role="group" aria-label="Activation date range">
-        {['7', '14', '30'].map(days => <button key={days} type="button" aria-label={'Last ' + days + ' days'} aria-pressed={range === days} onClick={() => setRange(days)}>{days}d</button>)}
-      </div>
     </div>
     <div className="chart-total"><strong>{fmt.format(total)}</strong><span>activations in {days} days</span></div>
     <div className="chart">
@@ -175,10 +168,9 @@ function ActivationChart({ events }) {
         <div className="gridlines" aria-hidden="true">{ticks.map(tick => <i key={tick} />)}</div>
         {total === 0 && <p className="chart-empty">No device activations in this period</p>}
         <div className="bars" style={{ '--columns': days }}>
-          {counts.map((count, index) => {
-            const timestamp = start + index * DAY
+          {points.map(({ day: timestamp, count }, index) => {
             const label = days === 7 ? weekday.format(timestamp) : shortDate.format(timestamp)
-            const show = index % (days === 30 ? 5 : days === 14 ? 2 : 1) === 0 || index === days - 1
+            const show = index % (days === 30 ? 5 : days === 14 ? 3 : 1) === 0 || index === days - 1
             return <div className="bar-slot" key={timestamp}>
               <div className={'bar ' + (index === days - 1 ? 'today' : '')} title={shortDate.format(timestamp) + ' · ' + count + ' activations'} style={{ height: count / scale * 100 + '%' }} />
               {show && <span className="bar-caption">{label}</span>}
@@ -190,29 +182,18 @@ function ActivationChart({ events }) {
   </Card>
 }
 
-function LicenseMetrics({ data, go, filter }) {
-  const active = data.licenses.filter(license => statusOf(license) === 'Active')
-  const devices = active.reduce((sum, license) => sum + license.devices.length, 0)
-  const apps = data.applications.length
-  const cards = [
-    ['Total licenses', data.licenses.length, LicenseTicket, 'Across all applications', () => filter('All statuses')],
-    ['Active licenses', active.length, LicenseCertificate, 'Currently valid licenses', () => filter('Active')],
-    ['Applications', apps, AppStack, 'Products with licensing enabled', () => go('applications')],
-    ['Bound devices', devices, DeviceChip, 'On active licenses', () => go('devices')],
+function WorkspaceInventory({ data, go, filter }) {
+  const boundDevices = data.licenses.filter(license => statusOf(license) === 'Active')
+    .reduce((total, license) => total + license.devices.length, 0)
+  const items = [
+    ['Total licenses', data.licenses.length, LicenseTicket, () => filter('All statuses')],
+    ['Applications', data.applications.length, AppStack, () => go('applications')],
+    ['Bound devices', boundDevices, DeviceChip, () => go('devices')],
   ]
-  return <div className="metrics">{cards.map(([label, count, Icon, detail, click]) =>
-    <button className="metric-button" key={label} onClick={click}>
-      <div className="metric-top"><span>{label}</span><span className="metric-icon"><Icon size={20} /></span></div>
-      <strong>{fmt.format(count)}</strong><p>{detail}</p>
-    </button>
-  )}</div>
-}
-
-function RecentActivity({ data, go }) {
-  return <Card className="panel activity-card">
-    <div className="panel-heading"><div><PanelTitle>Recent activity</PanelTitle><p>Latest changes in this workspace</p></div><IconButton icon={FileList} label="Open activity log" onClick={() => go('activity')} /></div>
-    <ActivityList events={data.events.slice(0, 5)} data={data} />
-  </Card>
+  return <Card className="panel workspace-inventory" aria-label="Workspace inventory">{items.map(([label, count, Icon, action]) =>
+    <button key={label} type="button" onClick={action}>
+      <Icon size={18} /><span>{label}</span><strong>{fmt.format(count)}</strong>
+    </button>)}</Card>
 }
 
 function RecentLicenses({ data, open, filter }) {
@@ -233,21 +214,23 @@ function activationExample(app, workspace) {
   ].join('\n')
 }
 
-function SetupGuide({ data, go, issue, copy, workspace }) {
+function SetupGuide({ data, go, issue, canIssue, copy, workspace }) {
   const [guideOpen, setGuideOpen] = useState(() => localStorage.getItem('lc-guide') !== 'hidden')
   const hasApp = data.applications.length > 0
   const hasLicense = data.licenses.length > 0
-  const hasActivation = data.licenses.some(license => license.activatedAt)
+  const hasActivation = data.licenses.some(license => license.activatedAt) ||
+    data.events.some(event => event.type === 'Activation')
+  const completeCount = [hasApp, hasLicense, hasActivation].filter(Boolean).length
   const steps = [
     [AppWindow, 'Create an application', 'Register the software you want to license.', hasApp, () => go('applications')],
-    [KeyRound, 'Generate a license key', 'Choose how long it lasts and how many devices can use it.', hasLicense, issue],
+    [KeyRound, 'Generate a license key', 'Choose how long it lasts and how many devices can use it.', hasLicense, canIssue ? () => issue() : () => go('licenses')],
     [CodeXml, 'Activate a device', 'Connect your application to the activation endpoint.', hasActivation, () => go('api')],
   ]
   const request = activationExample(data.applications[0], workspace)
   return <Card className="panel setup-card">
         <div className="setup-content">
           <div className="setup-heading">
-            <div><PanelTitle>Setup guide</PanelTitle><p>Connect an application and issue its first license.</p></div>
+            <div><PanelTitle>Get started</PanelTitle><p>{completeCount === 3 ? 'Setup complete' : completeCount + ' of 3 steps complete'}</p></div>
             <Button aria-expanded={guideOpen} aria-controls="setup-guide" onClick={() => {
               localStorage.setItem('lc-guide', guideOpen ? 'hidden' : 'shown')
               setGuideOpen(!guideOpen)
@@ -268,24 +251,12 @@ function SetupGuide({ data, go, issue, copy, workspace }) {
   </Card>
 }
 
-function Overview({ data, go, open, filter, issue, copy, workspace }) {
-  return <div className="page-content">
-    <LicenseMetrics data={data} go={go} filter={filter} />
-    <div className="overview-grid">
-      <ActivationChart events={data.events} />
-      <RecentActivity data={data} go={go} />
-    </div>
-    <RecentLicenses data={data} open={open} filter={filter} />
-    <SetupGuide data={data} go={go} issue={issue} copy={copy} workspace={workspace} />
-  </div>
-}
-
 function LoadingView({ page }) {
-  const dashboard = page === 'overview' || page === 'dashboard'
+  const dashboard = page === 'dashboard'
   return <div className="page-content" aria-busy="true" role="status">
     <span className="sr-only">Loading workspace</span>
-    {dashboard && <div className={page === 'dashboard' ? 'dashboard-metrics' : 'metrics'} aria-hidden="true">
-      {Array.from({ length: page === 'dashboard' ? 6 : 4 }, (_, index) =>
+    {dashboard && <div className="dashboard-metrics" aria-hidden="true">
+      {Array.from({ length: 6 }, (_, index) =>
         <div className="metric-button" key={index}><span className="skeleton" /><span className="skeleton figure" /><span className="skeleton subline" /></div>)}
     </div>}
     <Card className={'panel loading-panel' + (dashboard ? ' loading-chart' : '')} aria-hidden="true">
@@ -496,7 +467,12 @@ function App() {
   const dashboardRefresh = useRef(null)
 
   useEffect(() => {
-    function onHash() { setPage(getPage()); setMenu(false) }
+    function onHash() {
+      if (location.hash === '#overview') history.replaceState(history.state, '', '#dashboard')
+      setPage(getPage())
+      setMenu(false)
+    }
+    if (location.hash === '#overview') onHash()
     function onKey(event) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -759,7 +735,7 @@ function App() {
   return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
     <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
     <header className="topbar">
-      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand href="#overview" />
+      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand href="#dashboard" />
       </div>
       <div className="top-right">
         <nav className="top-navigation" aria-label="Top navigation">
@@ -789,17 +765,20 @@ function App() {
       <div className="page-heading"><div><h1>{pages[page]}</h1><p>{stateDescriptions[page]}</p></div>
         <div className="page-actions" aria-busy={!loaded}>
           {page === 'dashboard' && <Button disabled={!loaded || busy || !!modal} onClick={() => dashboardRefresh.current?.()} icon={RotateCcw}>Refresh dashboard</Button>}
-          {page === 'overview' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
+          {page === 'dashboard' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
           {page === 'applications' && role === 'owner' && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => open({ kind: 'app' })}>New application</Button>}
         </div>
       </div>
       {!loaded && !loadError && <LoadingView page={page} />}
-      {loaded && page === 'overview' && <Overview data={data} go={go} open={openLicense} filter={filterLicenses} issue={issue} copy={copy} workspace={workspace} />}
       {loaded && page === 'dashboard' && <Dashboard key={workspace} data={data} go={go} filter={filterLicenses} open={openLicense}
-        issue={issue} canIssue={canIssue} preferenceKey={'lc-dashboard-' + (tenantId || 'owner') + '-' + workspace}
-        refreshStatus={dashboardSync} renderActivity={events => <ActivityList events={events} data={data} />} />}
+        preferenceKey={'lc-dashboard-' + (tenantId || 'owner') + '-' + workspace} refreshStatus={dashboardSync}
+        setup={<SetupGuide data={data} go={go} issue={issue} canIssue={canIssue} copy={copy} workspace={workspace} />}
+        inventory={<WorkspaceInventory data={data} go={go} filter={filterLicenses} />}
+        recentLicenses={<RecentLicenses data={data} open={openLicense} filter={filterLicenses} />}
+        renderActivations={points => <ActivationChart points={points} />}
+        renderActivity={events => <ActivityList events={events} data={data} />} />}
       {loaded && page === 'licenses' && <Card className="panel">
         <div className="filters">
           <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>

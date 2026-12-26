@@ -40,11 +40,14 @@
 .dashboard-alert summary { margin-top: .375rem; font-size: .875rem; }
 .dashboard-alert ul { display: grid; gap: .375rem; padding-block: .5rem; }
 .dashboard-alert li { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
-.dashboard-setup .panel-heading { align-items: baseline; padding-bottom: .625rem; }
-.dashboard-setup ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 1.25rem 1.125rem; gap: .5rem; }
-.dashboard-setup li button { width: 100%; min-height: 3.125rem; display: flex; align-items: center; gap: .5rem; padding: .375rem; text-align: left; border-radius: var(--control-radius); }
-.dashboard-setup li button:hover { background: var(--surface); }
-.dashboard-step-done { width: 2rem; height: 2rem; display: grid; place-items: center; flex: none; border-radius: .5rem; color: var(--positive); background: var(--positive-wash); }
+.workspace-inventory { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.workspace-inventory button { display: flex; align-items: center; gap: .625rem; padding: .875rem 1.125rem; text-align: start; }
+.workspace-inventory button + button { border-inline-start: 1px solid var(--line); }
+.workspace-inventory button:hover { background: var(--surface); }
+.workspace-inventory button:focus-visible { outline-offset: -3px; }
+.workspace-inventory svg { flex: none; color: var(--muted-foreground); }
+.workspace-inventory strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.operations-dashboard .chart { min-height: clamp(13rem, 25vw, 19rem); }
 .dashboard-workload { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: stretch; }
 .dashboard-workload .panel { min-width: 0; }
 .dashboard-rows { display: grid; align-content: start; padding: 0 1.25rem .5rem; }
@@ -66,7 +69,10 @@
   .dashboard-workload { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 40rem) {
-  .dashboard-setup ol { grid-template-columns: minmax(0, 1fr); padding: 0 .875rem .875rem; }
+  .workspace-inventory { grid-template-columns: minmax(0, 1fr); }
+  .workspace-inventory button + button { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .operations-dashboard .chart .bar-caption { font-size: .6875rem; }
+  .setup-heading { flex-wrap: wrap; }
   .dashboard-rows { padding-inline: .875rem; }
   .dashboard-alert { flex-wrap: wrap; }
 }

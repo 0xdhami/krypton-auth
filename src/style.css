@@ -153,7 +153,6 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospac
 .page-heading p { max-width: 62ch; margin-top: .25rem; color: var(--muted-foreground); font-size: .9375rem; }
 .page-actions, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .page-content { display: grid; min-width: 0; gap: var(--section-gap); }
-.overview-grid { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(17.5rem, 1fr); gap: var(--section-gap); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .375rem .75rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); color: var(--foreground); font-size: .9375rem; font-weight: 600; white-space: nowrap; }
 .btn .console-icon { width: 1.125rem; height: 1.125rem; }
 .btn-outline:hover:not(:disabled) { background: var(--raised); }
@@ -363,7 +362,6 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
   .compact-sidebar .nav-group a, .compact-sidebar .sidebar-foot button { justify-content: center; padding-inline: 0; }
 }
 @media (max-width: 68rem) {
-  .overview-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 60rem) {
   .application-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

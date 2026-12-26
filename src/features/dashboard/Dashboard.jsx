@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { Activity, AnalyticsBars, AppWindow, Check, CodeXml, History, KeyRound, Laptop, RotateCcw, ShieldCheck } from '../../icons'
+import { Activity, AnalyticsBars, History, KeyRound, Laptop, RotateCcw, ShieldCheck } from '../../icons'
 import { Card } from '../../upstream/card'
 import { dashboardData, dashboardRanges, metricIds } from './dashboard-model'
 import './dashboard.css'
@@ -70,24 +70,6 @@ function DashboardCard({ id, metric, lastSignIn, now, days, navigate, expanded, 
   </Card>
 }
 
-function DashboardSetup({ data, go, issue, canIssue, hasProgramSignIn }) {
-  const steps = [
-    [AppWindow, 'Add an application', data.applications.length > 0, () => go('applications')],
-    [KeyRound, 'Issue a license', data.licenses.length > 0, canIssue ? () => issue() : () => go('licenses')],
-    [CodeXml, 'Sign in from your program', hasProgramSignIn, () => go('api')],
-  ]
-  const done = steps.filter(([, , complete]) => complete).length
-  if (done === steps.length) return null
-  return <Card className="panel dashboard-setup">
-    <div className="panel-heading"><h2>Get started</h2><p>{done} of {steps.length} complete</p></div>
-    <ol>{steps.map(([Icon, label, complete, navigate]) => <li key={label}>
-      <button type="button" onClick={navigate}><span className={complete ? 'dashboard-step-done' : 'metric-icon'}>
-        {complete ? <Check size={17} /> : <Icon size={17} />}
-      </span><span>{label}<span className="sr-only">{complete ? ' (complete)' : ' (pending)'}</span></span></button>
-    </li>)}</ol>
-  </Card>
-}
-
 function DashboardAlerts({ flagged, waiting, open, go, appName }) {
   if (!flagged.length && !waiting) return null
   return <section className="dashboard-alerts" aria-label="Needs attention">
@@ -135,7 +117,7 @@ function DashboardWorkload({ stats, appName, open, go, days, now }) {
   </div>
 }
 
-export function Dashboard({ data, go, filter, open, issue, canIssue, preferenceKey, refreshStatus, renderActivity }) {
+export function Dashboard({ data, go, filter, open, preferenceKey, refreshStatus, setup, inventory, recentLicenses, renderActivations, renderActivity }) {
   const [days, setDays] = useDashboardPreference(preferenceKey + '-range', 14, value => dashboardRanges.includes(value))
   const [visible, setVisible] = useDashboardPreference(preferenceKey + '-cards', metricIds, value => Array.isArray(value) &&
     value.length > 0 && new Set(value).size === value.length && value.every(id => metricIds.includes(id)))
@@ -156,7 +138,9 @@ export function Dashboard({ data, go, filter, open, issue, canIssue, preferenceK
   }
   const activity = (importantOnly ? stats.activity.filter(event => event.important) : stats.activity).slice(0, 8)
   return <div className="page-content operations-dashboard">
+    {setup}
     <DashboardAlerts flagged={stats.flagged} waiting={stats.waiting} open={open} go={go} appName={appName} />
+    {inventory}
     <div className="dashboard-toolbar">
       <div className="dashboard-meta"><AnalyticsBars size={18} /><span>{refreshStatus.error ? 'Refresh unavailable. Showing last loaded data.' :
         refreshStatus.updatedAt ? 'Updated ' + clock.format(refreshStatus.updatedAt) : 'Workspace metrics'}</span></div>
@@ -173,6 +157,7 @@ export function Dashboard({ data, go, filter, open, issue, canIssue, preferenceK
         </details>
       </div>
     </div>
+    {renderActivations(stats.metrics.active.trend)}
     <div className="dashboard-metrics">{metricIds.filter(id => visible.includes(id)).map(id =>
       <DashboardCard key={id} id={id} metric={stats.metrics[id]} lastSignIn={stats.lastSignIn} now={now} days={days} navigate={routes[id]}
         expanded={id === 'expiring' ? showExpiring : undefined} controls={id === 'expiring' && showExpiring ? expiringId : undefined} />)}</div>
@@ -186,7 +171,7 @@ export function Dashboard({ data, go, filter, open, issue, canIssue, preferenceK
       </li>)}</ul> : <p className="dashboard-empty">No active licenses expire in this window.</p>}
       {stats.expiring.length > 10 && <p className="dashboard-empty">Showing the 10 soonest expirations.</p>}
     </Card>}
-    <DashboardSetup data={data} go={go} issue={issue} canIssue={canIssue} hasProgramSignIn={stats.hasProgramSignIn} />
+    {recentLicenses}
     <DashboardWorkload stats={stats} appName={appName} open={open} go={go} days={days} now={now} />
     <Card className="panel dashboard-activity">
       <div className="panel-heading"><div><h2>Workspace activity</h2><p>Recent events from retained records</p></div>
