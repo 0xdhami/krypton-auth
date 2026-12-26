@@ -1,5 +1,4 @@
 import { ActivationPlot } from '../components/ActivationPlot'
-import { CrystalMark } from './CrystalMark'
 import { useState } from 'react'
 import { ThemeToggle } from '../components/Navigation'
 import { Brand } from '../components/Brand'
@@ -10,7 +9,7 @@ export function EntryLayout({ children, landing = false }) {
   return <div className="entry">
     <header className="entry-header"><Brand />
       <nav aria-label="Main navigation">
-        {landing && <div className="home-links"><a href="#tour">Demo</a><a href="#workflow">How it works</a><a href="#api">Developer API</a><a href="#questions">FAQ</a></div>}
+        {landing && <div className="home-links"><a href="#demo">Demo</a><a href="#workflow">How it works</a><a href="#api">Developer API</a><a href="#questions">FAQ</a></div>}
         <ThemeToggle />
         {landing && <a href="/login" className="entry-link">Sign in</a>}
         {landing && <a href="/signup" className="btn btn-primary">Create account</a>}
@@ -101,7 +100,7 @@ function ConsoleDemo() {
           <tbody>{rows.map(row => <tr key={row.join('-')}>{row.map((text,i) =>
             <td key={i}>{columns[i] === 'Status' ? <span data-state={text}>{text}</span> : text}</td>)}</tr>)}</tbody>
         </table>
-        <p role="status">{!sampleLists[page] && issued ? 'Sample key ' + keys[0][0] + ' created for Atlas Studio.' : 'Explore the tabs using sample data.'}</p>
+        <p role="status">{!sampleLists[page] && issued ? 'Sample key ' + keys[0][0] + ' created.' : 'Explore the tabs using sample data.'}</p>
       </div>
     </div>
   </section>
@@ -156,18 +155,11 @@ export function Landing() {
         <div>
           <p className="home-kicker"><KeyRound size={19} />Software licensing</p>
           <h1>Krypton <span>Auth</span></h1>
-        <p className="entry-lead">Issue license keys, set device limits and deliver updates to your customers from one workspace.</p>
-        <div className="entry-actions">
-          <a className="btn btn-primary" href="/signup">Create account <span aria-hidden="true">→</span></a>
-          <a className="btn btn-outline" href="#tour"><LayoutDashboard size={17} /> Explore demo</a>
-        </div>
-        </div>
-        <CrystalMark />
-      </section>
-      <section className="home-tour" id="tour">
-        <div>
-          <h2>Explore the workspace</h2>
-          <p>Try creating a license key, checking active sessions or browsing releases. The demo uses sample data and runs in your browser.</p>
+          <p className="entry-lead">Issue license keys, set device limits and deliver updates to your customers from one workspace.</p>
+          <div className="entry-actions">
+            <a className="btn btn-primary" href="/signup">Create account <span aria-hidden="true">→</span></a>
+            <a className="btn btn-outline" href="#demo"><LayoutDashboard size={17} /> Explore demo</a>
+          </div>
         </div>
         <ConsoleDemo />
       </section>
