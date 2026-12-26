@@ -3,14 +3,73 @@ export const sdkExtensions = {
   'Kotlin / Android': 'kt', PHP: 'php', Dart: 'dart', 'C++': 'cpp', Delphi: 'dpr', Lua: 'lua',
 }
 
-export function extraSdkExamples(base, appId) {
+export function sdkExamples(base, appId) {
   const endpoint = JSON.stringify(base)
   const app = JSON.stringify(appId)
   const pascalBase = "'" + base.replaceAll("'", "''") + "'"
   const pascalApp = "'" + appId.replaceAll("'", "''") + "'"
+  const shBase = "'" + base.replaceAll("'", "'\\''") + "'"
+  const shApp = "'" + appId.replaceAll("'", "'\\''") + "'"
   return {
+    'Node.js': () => `async function request(route, token, body) {
+  const response = await fetch(${endpoint} + route, {
+    method: "POST",
+    headers: {
+      ...(token && { Authorization: "Bearer " + token }),
+      ...(body && { "Content-Type": "application/json" }),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("License API: " + response.status);
+  return response.json();
+}
+
+const { APP_SECRET, LICENSE_KEY, DEVICE_ID, APP_VERSION } = process.env;
+const { token } = await request("sign-in", APP_SECRET, {
+  appId: ${app}, key: LICENSE_KEY, deviceId: DEVICE_ID, version: APP_VERSION,
+});
+await request("heartbeat", token);
+await request("end", token);`,
+    Python: () => `import json
+from os import environ
+from urllib.request import Request, urlopen
+
+def request(route, token, body=None):
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    data = json.dumps(body).encode() if body is not None else None
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = Request(${endpoint} + route, data, headers, method="POST")
+    with urlopen(req, timeout=10) as response:
+        return json.load(response)
+
+login = request("sign-in", environ.get("APP_SECRET"), {
+    "appId": ${app}, "key": environ["LICENSE_KEY"],
+    "deviceId": environ["DEVICE_ID"], "version": environ["APP_VERSION"],
+})
+request("heartbeat", login["token"])
+request("end", login["token"])`,
+    'cURL': () => `#!/usr/bin/env bash
+# Requires jq.
+set -euo pipefail
+
+base=${shBase}
+request() {
+  local route="$1" token="$2"
+  shift 2
+  local headers=()
+  if [[ -n "$token" ]]; then headers=(-H "Authorization: Bearer $token"); fi
+  curl -fsS --max-time 10 -X POST "\${base}\${route}" "\${headers[@]}" "$@"
+}
+
+body=$(jq -nc --arg appId ${shApp} \\
+  '{ $appId, key: env.LICENSE_KEY, deviceId: env.DEVICE_ID, version: env.APP_VERSION }')
+login=$(request sign-in "\${APP_SECRET:-}" -H "Content-Type: application/json" --data "$body")
+token=$(jq -er '.token | strings | select(length > 0)' <<< "$login")
+request heartbeat "$token" >/dev/null
+request end "$token" >/dev/null`,
     'C#': () => `// .NET 8
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 
@@ -26,12 +85,11 @@ async Task<JsonNode> Request(string route, string? token, object? body = null) {
 }
 var login = await Request("sign-in", Environment.GetEnvironmentVariable("APP_SECRET"), new {
     appId = ${app}, key = Environment.GetEnvironmentVariable("LICENSE_KEY"),
-    deviceId = "STABLE_DEVICE_ID", version = "1.0.0"
+    deviceId = Environment.GetEnvironmentVariable("DEVICE_ID"), version = Environment.GetEnvironmentVariable("APP_VERSION")
 });
 var token = (string?)login["token"];
-await Request("heartbeat", token); // Check again every 30 seconds.
-var content = await Request("content", token);
-// On exit: await Request("end", token);`,
+await Request("heartbeat", token);
+await Request("end", token);`,
     'VB.NET': () => `' .NET 8
 Imports System.Net.Http
 Imports System.Net.Http.Headers
@@ -56,11 +114,11 @@ Module LicenseClient
     Private Async Function Run() As Task
         Dim login = Await SendAsync("sign-in", Environment.GetEnvironmentVariable("APP_SECRET"), New With {
             .appId = ${app}, .key = Environment.GetEnvironmentVariable("LICENSE_KEY"),
-            .deviceId = "STABLE_DEVICE_ID", .version = "1.0.0"})
+            .deviceId = Environment.GetEnvironmentVariable("DEVICE_ID"),
+            .version = Environment.GetEnvironmentVariable("APP_VERSION")})
         Dim token = login("token").GetValue(Of String)()
-        Await SendAsync("heartbeat", token, New Object()) ' Repeat every 30 seconds.
-        Dim content = Await SendAsync("content", token, New Object())
-        ' On exit: Await SendAsync("end", token, New Object())
+        Await SendAsync("heartbeat", token, New Object())
+        Await SendAsync("end", token, New Object())
     End Function
 End Module`,
     Java: () => `// Java 17 with com.google.code.gson:gson
@@ -84,11 +142,10 @@ public class LicenseClient {
   public static void main(String[] args) throws Exception {
     var login = request("sign-in", System.getenv("APP_SECRET"), Map.of(
       "appId", ${app}, "key", System.getenv("LICENSE_KEY"),
-      "deviceId", "STABLE_DEVICE_ID", "version", "1.0.0"));
+      "deviceId", System.getenv("DEVICE_ID"), "version", System.getenv("APP_VERSION")));
     var token = login.get("token").getAsString();
-    request("heartbeat", token, Map.of()); // Repeat every 30 seconds.
-    var content = request("content", token, Map.of());
-    // On exit: request("end", token, Map.of());
+    request("heartbeat", token, Map.of());
+    request("end", token, Map.of());
   }
 }`,
     'Kotlin / Android': () => `// Android: add INTERNET permission and run on a background dispatcher.
@@ -111,13 +168,13 @@ fun request(route: String, token: String?, payload: JSONObject = JSONObject()): 
     } finally { connection.disconnect() }
 }
 
-fun signIn(licenseKey: String, deviceId: String, appSecret: String?): String {
+fun signIn(licenseKey: String, deviceId: String, appSecret: String?, version: String): String {
     val login = request("sign-in", appSecret, JSONObject()
-        .put("appId", ${app}).put("key", licenseKey).put("deviceId", deviceId).put("version", "1.0.0"))
+        .put("appId", ${app}).put("key", licenseKey).put("deviceId", deviceId).put("version", version))
     return login.getString("token")
 }
-// request("heartbeat", sessionToken) every 30 seconds.
-// request("content", sessionToken) retrieves content. request("end", sessionToken) signs out.`,
+fun heartbeat(token: String) { request("heartbeat", token) }
+fun endSession(token: String) { request("end", token) }`,
     PHP: () => `<?php
 // PHP 8 with ext-curl
 function license_request(string $route, ?string $token, array $payload = []): array {
@@ -134,12 +191,11 @@ function license_request(string $route, ?string $token, array $payload = []): ar
     return json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
 }
 $login = license_request('sign-in', getenv('APP_SECRET') ?: null, [
-    'appId' => ${app}, 'key' => getenv('LICENSE_KEY'), 'deviceId' => 'STABLE_DEVICE_ID', 'version' => '1.0.0',
+    'appId' => ${app}, 'key' => getenv('LICENSE_KEY'), 'deviceId' => getenv('DEVICE_ID'), 'version' => getenv('APP_VERSION'),
 ]);
 $session = $login['token'];
-license_request('heartbeat', $session); // Repeat every 30 seconds.
-$content = license_request('content', $session);
-// On exit: license_request('end', $session);`,
+license_request('heartbeat', $session);
+license_request('end', $session);`,
     Dart: () => `import 'dart:convert';
 import 'dart:io';
 
@@ -158,12 +214,11 @@ Future<void> main() async {
   try {
     final login = await request('sign-in', Platform.environment['APP_SECRET'], {
       'appId': ${app}, 'key': Platform.environment['LICENSE_KEY'],
-      'deviceId': 'STABLE_DEVICE_ID', 'version': '1.0.0',
+      'deviceId': Platform.environment['DEVICE_ID'], 'version': Platform.environment['APP_VERSION'],
     });
     final token = login['token'] as String;
-    await request('heartbeat', token); // Repeat every 30 seconds.
-    await request('content', token);
-    // On exit: await request('end', token);
+    await request('heartbeat', token);
+    await request('end', token);
   } finally { http.close(); }
 }`,
     'C++': () => `// C++17 with libcurl and nlohmann/json
@@ -198,15 +253,16 @@ Json request(const std::string& route, const std::string& token, Json body = Jso
 int main() {
   curl_global_init(CURL_GLOBAL_DEFAULT);
   const char* key = std::getenv("LICENSE_KEY");
-  if (!key) return 1;
+  const char* deviceId = std::getenv("DEVICE_ID");
+  const char* version = std::getenv("APP_VERSION");
+  if (!key || !deviceId || !version) throw std::runtime_error("Set LICENSE_KEY, DEVICE_ID and APP_VERSION");
   const char* secret = std::getenv("APP_SECRET");
   auto login = request("sign-in", secret ? secret : "", {
-    {"appId", ${app}}, {"key", key}, {"deviceId", "STABLE_DEVICE_ID"}, {"version", "1.0.0"}
+    {"appId", ${app}}, {"key", key}, {"deviceId", deviceId}, {"version", version}
   });
   auto token = login.at("token").get<std::string>();
-  request("heartbeat", token); // Repeat every 30 seconds.
-  request("content", token);
-  // On exit: request("end", token);
+  request("heartbeat", token);
+  request("end", token);
   curl_global_cleanup();
 }`,
     Delphi: () => `program LicenseClient;
@@ -240,13 +296,12 @@ begin
   try
     Body.AddPair('appId', ${pascalApp});
     Body.AddPair('key', GetEnvironmentVariable('LICENSE_KEY'));
-    Body.AddPair('deviceId', 'STABLE_DEVICE_ID');
-    Body.AddPair('version', '1.0.0');
+    Body.AddPair('deviceId', GetEnvironmentVariable('DEVICE_ID'));
+    Body.AddPair('version', GetEnvironmentVariable('APP_VERSION'));
     Login := Send('sign-in', GetEnvironmentVariable('APP_SECRET'), Body.ToJSON);
     try Token := Login.GetValue<string>('token'); finally Login.Free; end;
-    Reply := Send('heartbeat', Token, '{}'); Reply.Free; { Repeat every 30 seconds. }
-    Reply := Send('content', Token, '{}'); Reply.Free;
-    { On exit: Reply := Send('end', Token, '{}'); Reply.Free; }
+    Reply := Send('heartbeat', Token, '{}'); Reply.Free;
+    Reply := Send('end', Token, '{}'); Reply.Free;
   finally Body.Free; end;
 end.`,
     Lua: () => `-- Requires LuaSec, LuaSocket and dkjson. Configure SSL_CERT_FILE to a trusted CA bundle.
@@ -266,10 +321,9 @@ local function request(route, token, payload)
   return assert(json.decode(table.concat(parts)))
 end
 local login = request("sign-in", os.getenv("APP_SECRET"), {
-  appId = ${app}, key = os.getenv("LICENSE_KEY"), deviceId = "STABLE_DEVICE_ID", version = "1.0.0"
+  appId = ${app}, key = os.getenv("LICENSE_KEY"), deviceId = os.getenv("DEVICE_ID"), version = os.getenv("APP_VERSION")
 })
-request("heartbeat", login.token) -- Repeat every 30 seconds.
-local content = request("content", login.token)
--- On exit: request("end", login.token)`,
+request("heartbeat", login.token)
+request("end", login.token)`,
   }
 }

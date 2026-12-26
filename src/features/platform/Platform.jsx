@@ -5,7 +5,7 @@ import { ThemeToggle, SectionTabs } from '../../components/Navigation'
 import { Brand } from '../../components/Brand'
 import { statusOf } from '../../model'
 import { Plus, RotateCcw, Upload } from '../../icons'
-import { extraSdkExamples, sdkExtensions } from './sdk-examples'
+import { sdkExamples, sdkExtensions } from './sdk-examples'
 
 const date = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 const money = value => new Intl.NumberFormat().format(value)
@@ -491,51 +491,10 @@ export function PlatformPage({ page, data, mutate, busy, role, grants, workspace
 export function SdkExamples({ applications, copy, workspace }) {
   const [language, setLanguage] = useState('Node.js')
   const [app, setApp] = useState('')
-  const appId = app || applications[0]?.id || 'APP_ID'
+  const appId = applications.find(item => item.id === app)?.id || applications[0]?.id || 'APP_ID'
   const endpoint = location.origin + programPath(workspace, '/v1/')
-  const generators = {
-    'Node.js': () => [
-      `const base = ${JSON.stringify(endpoint)};`,
-      'async function request(route, token, payload) {',
-      '  const response = await fetch(base + route, { method: "POST",',
-      '    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },',
-      '    body: JSON.stringify(payload ?? {}) });',
-      '  const result = await response.json();',
-      '  if (!response.ok) throw new Error(result.error ?? "Request failed");',
-      '  return result;',
-      '}',
-      `const login = await request("sign-in", process.env.APP_SECRET, { appId: ${JSON.stringify(appId)},`,
-      '  key: process.env.LICENSE_KEY, deviceId: "STABLE_DEVICE_ID", version: "1.0.0" });',
-      'await request("heartbeat", login.token); // Repeat every 30 seconds.',
-      'const content = await request("content", login.token);',
-      '// On normal exit: await request("end", login.token);',
-    ],
-    Python: () => [
-      'import json, os, urllib.request',
-      `base = ${JSON.stringify(endpoint)}`,
-      'def request(route, token=None, payload=None):',
-      '    headers = {"Content-Type": "application/json"}',
-      '    if token: headers["Authorization"] = "Bearer " + token',
-      '    req = urllib.request.Request(base + route, json.dumps(payload or {}).encode(), headers)',
-      '    with urllib.request.urlopen(req, timeout=10) as response:',
-      '        return json.load(response)',
-      `login = request("sign-in", os.environ.get("APP_SECRET"), {"appId": ${JSON.stringify(appId)},`,
-      '    "key": os.environ["LICENSE_KEY"], "deviceId": "STABLE_DEVICE_ID", "version": "1.0.0"})',
-      'request("heartbeat", login["token"])  # Repeat every 30 seconds.',
-      'content = request("content", login["token"])',
-      '# On normal exit: request("end", login["token"])',
-    ],
-    'cURL': () => [
-      `curl -fsS -X POST '${endpoint}sign-in' \\`,
-      '  -H "Authorization: Bearer $APP_SECRET" -H "Content-Type: application/json" \\',
-      `  -d '${JSON.stringify({ appId, key: 'LICENSE_KEY', deviceId: 'STABLE_DEVICE_ID', version: '1.0.0' })}'`,
-      '# Save the token from the response and check access every 30 seconds.',
-      `curl -fsS -X POST '${endpoint}heartbeat' -H "Authorization: Bearer $SESSION_TOKEN"`,
-    ],
-  }
-  const all = { ...generators, ...extraSdkExamples(endpoint, appId) }
-  const result = all[language]()
-  const source = Array.isArray(result) ? result.join('\n') : result
+  const examples = sdkExamples(endpoint, appId)
+  const source = examples[language]()
   function download() {
     const url = URL.createObjectURL(new Blob([source], { type: 'text/plain' }))
     const link = document.createElement('a')
@@ -546,10 +505,11 @@ export function SdkExamples({ applications, copy, workspace }) {
   }
   return <Card className="panel platform-form">
     <h3>Program integration examples</h3>
-    <p className="muted">Run the examples on a trusted server. Stop licensed access when the API denies a heartbeat.</p>
+    <p className="muted">Run on a trusted server. Supply your license key, a stable installation ID, and the app version as <code>LICENSE_KEY</code>, <code>DEVICE_ID</code>, and <code>APP_VERSION</code>. Set <code>APP_SECRET</code> if your app requires it. The Kotlin example takes these values as arguments.</p>
+    <p className="muted">The runnable examples sign in, check once, and end the session. In your app, repeat heartbeat every 30 seconds while licensed access is active, stop access on failure, and end the session on exit.</p>
     {workspace === 'sample' && <p className="muted">Sandbox examples use a separate API path. Set APP_SECRET to the secret generated in Sandbox App settings.</p>}
     <div className="platform-fields">
-      <Field spec={field('language', 'Language', 'select', { choices: options(Object.keys(all)), onChange: event => setLanguage(event.target.value) })} row={{ language }} />
+      <Field spec={field('language', 'Language', 'select', { choices: options(Object.keys(examples)), onChange: event => setLanguage(event.target.value) })} row={{ language }} />
       <Field spec={field('app', 'Application', 'select', { choices: (applications.length ? applications : [{ id: 'APP_ID', name: 'Application ID placeholder' }]).map(item => [item.id, item.name]), onChange: event => setApp(event.target.value) })} row={{ app: appId }} />
     </div>
     <pre tabIndex={0} className="code-block">{source}</pre>
