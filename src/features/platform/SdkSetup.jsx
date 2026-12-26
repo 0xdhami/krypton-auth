@@ -2,21 +2,46 @@ import { useState } from 'react'
 import hljs from 'highlight.js/lib/core'
 import javascript from 'highlight.js/lib/languages/javascript'
 import python from 'highlight.js/lib/languages/python'
+import csharp from 'highlight.js/lib/languages/csharp'
+import vbnet from 'highlight.js/lib/languages/vbnet'
+import java from 'highlight.js/lib/languages/java'
+import kotlin from 'highlight.js/lib/languages/kotlin'
+import php from 'highlight.js/lib/languages/php'
+import dart from 'highlight.js/lib/languages/dart'
+import cpp from 'highlight.js/lib/languages/cpp'
+import delphi from 'highlight.js/lib/languages/delphi'
+import lua from 'highlight.js/lib/languages/lua'
+import bash from 'highlight.js/lib/languages/bash'
 import nodeSource from '../../../sdk/krypton-sdk.mjs?raw'
 import pythonSource from '../../../sdk/krypton_sdk.py?raw'
+import { ArrowDownToLine, CodeXml, Copy } from '../../icons'
 import { Card } from '../../upstream/card'
 import { programPath } from '../../lib/routes'
 import { sdkExamples, sdkExtensions } from './sdk-examples'
 
-hljs.registerLanguage('javascript', javascript)
-hljs.registerLanguage('python', python)
+const languages = {
+  'Node.js': { grammar: javascript, id: 'javascript', indent: 2, hue: 142 },
+  Python: { grammar: python, id: 'python', indent: 4, hue: 212 },
+  'C#': { grammar: csharp, id: 'csharp', indent: 4, hue: 282 },
+  'VB.NET': { grammar: vbnet, id: 'vbnet', indent: 4, hue: 255 },
+  Java: { grammar: java, id: 'java', indent: 2, hue: 22 },
+  'Kotlin / Android': { grammar: kotlin, id: 'kotlin', indent: 4, hue: 320 },
+  PHP: { grammar: php, id: 'php', indent: 4, hue: 242 },
+  Dart: { grammar: dart, id: 'dart', indent: 2, hue: 188 },
+  'C++': { grammar: cpp, id: 'cpp', indent: 2, hue: 227 },
+  Delphi: { grammar: delphi, id: 'delphi', indent: 2, hue: 2 },
+  Lua: { grammar: lua, id: 'lua', indent: 2, hue: 263 },
+  cURL: { grammar: bash, id: 'bash', indent: 2, hue: 161 },
+}
+
+for (const { grammar, id } of Object.values(languages)) {
+  hljs.registerLanguage(id, grammar)
+}
 
 const clients = {
   'Node.js': {
-    runtime: 'Node.js 18+',
     file: 'krypton-sdk.mjs',
     example: 'app.mjs',
-    grammar: 'javascript',
     source: (endpoint, appId) => `export const settings = {
   endpoint: ${JSON.stringify(endpoint)},
   appId: ${JSON.stringify(appId)},
@@ -40,10 +65,8 @@ try {
 }`,
   },
   Python: {
-    runtime: 'Python 3.9+',
     file: 'krypton_sdk.py',
     example: 'app.py',
-    grammar: 'python',
     source: (endpoint, appId) => `${pythonSource.trimEnd()}
 
 
@@ -67,6 +90,18 @@ with LicenseSession(
   },
 }
 
+function IndentGuides({ source, indent }) {
+  const guides = source.split('\n').flatMap((line, row) => {
+    const spaces = line.match(/^ */)[0].length
+    return Array.from({ length: Math.floor(spaces / indent) }, (_, depth) => {
+      const column = depth * indent
+      return <span key={row + ':' + column} className="sdk-indent-guide"
+        style={{ insetBlockStart: row + 'lh', insetInlineStart: column + 'ch' }} />
+    })
+  })
+  return <span className="sdk-indent-guides" aria-hidden="true">{guides}</span>
+}
+
 function downloadExample(source, file) {
   const url = URL.createObjectURL(new Blob([source], { type: 'text/plain' }))
   const link = document.createElement('a')
@@ -86,25 +121,21 @@ export function SdkSetup({ applications, copy, workspace }) {
   const examples = sdkExamples(endpoint, appId)
   const generated = client?.source(endpoint, appId)
   const source = client ? (showSource ? generated : client.setup()) : examples[language]()
-  const grammar = client?.grammar
+  const { indent, id } = languages[language]
   const file = client
     ? (showSource ? client.file : client.example)
     : (language === 'Java' ? 'LicenseClient' : 'license-example') + '.' + sdkExtensions[language]
 
   return <div className="page-content sdk-page">
     <Card className="panel sdk-card">
-      <div className="sdk-picker" role="group" aria-label="Language">
-        {Object.keys(sdkExtensions).map(item => (
-          <button key={item} type="button" aria-pressed={language === item} onClick={() => {
-            setLanguage(item)
-            setShowSource(false)
-          }}>{item}</button>
-        ))}
-      </div>
-      <header className="sdk-card-heading">
-        <div>
-          <h2>{language} {client ? 'SDK' : 'example'}</h2>
-          <p>{client ? client.runtime + ' · No dependencies' : 'HTTPS and JSON'}</p>
+      <header className="sdk-toolbar">
+        <div className="sdk-picker" role="group" aria-label="Language">
+          {Object.entries(languages).map(([item, { hue }]) => (
+            <button key={item} type="button" aria-pressed={language === item} style={{ '--language-hue': hue }} onClick={() => {
+              setLanguage(item)
+              setShowSource(false)
+            }}>{item}</button>
+          ))}
         </div>
         <div className="sdk-settings">
           <label className="field sdk-app"><span>Application</span>
@@ -115,20 +146,22 @@ export function SdkSetup({ applications, copy, workspace }) {
             </select>
           </label>
           <button className="btn btn-primary" type="button" onClick={() => downloadExample(client ? generated : source, client ? client.file : file)}>
-            {client ? 'Download SDK' : 'Download example'}
+            <ArrowDownToLine />{client ? 'Download SDK' : 'Download example'}
           </button>
         </div>
       </header>
       <div className="sdk-source-heading">
         <span>{file}</span>
         <div className="actions">
-          {client && <button className="btn btn-outline" type="button" onClick={() => setShowSource(!showSource)}>{showSource ? 'Show quickstart' : 'Show SDK source'}</button>}
-          <button className="btn btn-outline" type="button" onClick={() => copy(source)}>Copy code</button>
+          {client && <button className="btn btn-outline" type="button" onClick={() => setShowSource(!showSource)}><CodeXml />{showSource ? 'Show quickstart' : 'Show SDK source'}</button>}
+          <button className="btn btn-outline" type="button" onClick={() => copy(source)}><Copy />Copy code</button>
         </div>
       </div>
-      <pre className="code-block sdk-code" tabIndex={0} aria-label={file}><code>{grammar
-        ? <span dangerouslySetInnerHTML={{ __html: hljs.highlight(source, { language: grammar }).value }} />
-        : source}</code></pre>
+      <pre className="code-block sdk-code" tabIndex={0} aria-label={file}>
+        <code><IndentGuides source={source} indent={indent} /><span dangerouslySetInnerHTML={{
+          __html: hljs.highlight(source, { language: id }).value,
+        }} /></code>
+      </pre>
     </Card>
     <Card className="panel sdk-notes" aria-labelledby="sdk-notes-title">
       <h2 id="sdk-notes-title">Integration notes</h2>
