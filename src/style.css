@@ -391,20 +391,19 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
 .sdk-toolbar { padding: .75rem var(--panel-gutter); }
 .sdk-picker { display: flex; flex: 1 1 47rem; flex-wrap: wrap; gap: .25rem; min-width: 0; }
 .sdk-picker button {
-  --language-ink: hsl(var(--language-hue) 75% 30%);
   white-space: nowrap;
   min-height: 2.25rem;
   padding: .375rem .625rem;
   border-radius: calc(var(--control-radius) - .25rem);
-  color: var(--language-ink);
+  color: var(--muted-foreground);
   font-size: .9375rem;
-  font-weight: 600;
+  font-weight: 550;
 }
-:root.dark .sdk-picker button { --language-ink: hsl(var(--language-hue) 86% 77%); }
-.sdk-picker button:hover { background: color-mix(in srgb, var(--language-ink) 11%, transparent); }
+.sdk-picker button:hover { background: var(--background); color: var(--foreground); }
 .sdk-picker button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--language-ink) 17%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--language-ink) 44%, transparent);
+  background: var(--accent-wash);
+  color: var(--foreground);
+  font-weight: 600;
 }
 .sdk-settings { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; min-width: 0; }
 .sdk-settings .btn, .sdk-endpoint .btn, .sdk-source-heading .btn { box-shadow: none; }
@@ -439,12 +438,15 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
   font: 400 .875rem var(--font-code);
 }
 .sdk-card .sdk-code {
-  --sdk-keyword: #7b2eb0;
+  --sdk-guide: #65748e;
+  --sdk-token-lightness: 28%;
+  --sdk-token-saturation: 78%;
+  --sdk-keyword: hsl(var(--sdk-hue) var(--sdk-token-saturation) var(--sdk-token-lightness));
+  --sdk-call: hsl(calc(var(--sdk-hue) + 48) var(--sdk-token-saturation) var(--sdk-token-lightness));
+  --sdk-type: hsl(calc(var(--sdk-hue) - 52) var(--sdk-token-saturation) var(--sdk-token-lightness));
+  --sdk-variable: hsl(calc(var(--sdk-hue) + 105) var(--sdk-token-saturation) var(--sdk-token-lightness));
   --sdk-string: #11663e;
-  --sdk-call: #174fbb;
   --sdk-number: #92400e;
-  --sdk-type: #076477;
-  --sdk-variable: #a02b59;
   margin: 0;
   padding: 1rem var(--panel-gutter);
   border: 0;
@@ -462,16 +464,16 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
 }
 .sdk-indent-guide {
   position: absolute;
+  width: 2px;
   height: 1lh;
-  border-inline-start: 1px dashed color-mix(in srgb, var(--muted-foreground) 42%, transparent);
+  background: linear-gradient(to bottom, var(--sdk-guide) 72%, transparent 72%);
 }
 :root.dark .sdk-card .sdk-code {
-  --sdk-keyword: #c8a2ff;
+  --sdk-guide: #8b98af;
+  --sdk-token-lightness: 75%;
+  --sdk-token-saturation: 85%;
   --sdk-string: #9bd6ad;
-  --sdk-call: #92bcff;
   --sdk-number: #f4bd80;
-  --sdk-type: #78d7eb;
-  --sdk-variable: #f3a9ca;
 }
 .sdk-code :is(.hljs-keyword, .hljs-built_in) { color: var(--sdk-keyword); }
 .sdk-code :is(.hljs-string, .hljs-regexp) { color: var(--sdk-string); }

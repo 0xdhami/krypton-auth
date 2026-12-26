@@ -121,7 +121,7 @@ export function SdkSetup({ applications, copy, workspace }) {
   const examples = sdkExamples(endpoint, appId)
   const generated = client?.source(endpoint, appId)
   const source = client ? (showSource ? generated : client.setup()) : examples[language]()
-  const { indent, id } = languages[language]
+  const { hue, id, indent } = languages[language]
   const file = client
     ? (showSource ? client.file : client.example)
     : (language === 'Java' ? 'LicenseClient' : 'license-example') + '.' + sdkExtensions[language]
@@ -130,8 +130,8 @@ export function SdkSetup({ applications, copy, workspace }) {
     <Card className="panel sdk-card">
       <header className="sdk-toolbar">
         <div className="sdk-picker" role="group" aria-label="Language">
-          {Object.entries(languages).map(([item, { hue }]) => (
-            <button key={item} type="button" aria-pressed={language === item} style={{ '--language-hue': hue }} onClick={() => {
+          {Object.keys(languages).map(item => (
+            <button key={item} type="button" aria-pressed={language === item} onClick={() => {
               setLanguage(item)
               setShowSource(false)
             }}>{item}</button>
@@ -157,7 +157,7 @@ export function SdkSetup({ applications, copy, workspace }) {
           <button className="btn btn-outline" type="button" onClick={() => copy(source)}><Copy />Copy code</button>
         </div>
       </div>
-      <pre className="code-block sdk-code" tabIndex={0} aria-label={file}>
+      <pre className="code-block sdk-code" tabIndex={0} aria-label={file} style={{ '--sdk-hue': hue }}>
         <code><IndentGuides source={source} indent={indent} /><span dangerouslySetInnerHTML={{
           __html: hljs.highlight(source, { language: id }).value,
         }} /></code>
