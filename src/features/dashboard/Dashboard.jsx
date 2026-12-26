@@ -79,7 +79,7 @@ function DashboardAlerts({ flagged, waiting, open, go, appName }) {
 
 function OnlineSessions({ stats, appName, open, go, now }) {
   return <Card className="panel">
-      <div className="panel-heading"><div><h2>Online now</h2><p>{display(stats.live.length)} active program sessions</p></div>
+      <div className="panel-heading"><div><h2>Online now</h2><p>{display(stats.live.length)} active sessions</p></div>
         <button type="button" className="btn btn-outline" onClick={() => go('sessions')}>View sessions</button>
       </div>
       {stats.live.length ? <ul className="dashboard-rows">{stats.live.slice(0, 5).map(session => <li key={session.id}>
@@ -155,24 +155,24 @@ export function Dashboard({ data, go, open, refreshStatus, setup, inventory, rec
   const appName = id => nameFor(data, id)
   const activity = (importantOnly ? stats.activity.filter(event => event.important) : stats.activity).slice(0, 8)
   return <div className="page-content operations-dashboard">
-    {setup}
     {refreshStatus.error && <p role="status" className="dashboard-meta">Refresh unavailable. Showing last loaded data.</p>}
-    <DashboardAlerts flagged={stats.flagged} waiting={stats.waiting} open={open} go={go} appName={appName} />
     {inventory}
+    <DashboardAlerts flagged={stats.flagged} waiting={stats.waiting} open={open} go={go} appName={appName} />
+    {setup}
     <div className="dashboard-workload">
       <OnlineSessions stats={stats} appName={appName} open={open} go={go} now={now} />
       <Card className="panel">
-        <div className="panel-heading"><div><h2>Upcoming expirations</h2><p>Active licenses ending in the next {expirationDays} calendar days</p></div></div>
+        <div className="panel-heading"><div><h2>Upcoming expirations</h2><p>Next {expirationDays} days</p></div></div>
         {stats.expiring.length ? <ul className="dashboard-rows dashboard-expirations">{stats.expiring.slice(0, 5).map(license => <li key={license.id}>
           <button type="button" className="dashboard-key" onClick={() => open(license.id)}>{appName(license.appId)} · {license.id.slice(0, 8)}</button>
           <time dateTime={new Date(license.expiresAt).toISOString()}>{fullDate.format(license.expiresAt)}</time>
-        </li>)}</ul> : <p className="dashboard-empty">No active licenses expire in this window.</p>}
+        </li>)}</ul> : <p className="dashboard-empty">No licenses expire in the next {expirationDays} days.</p>}
         {stats.expiring.length > 5 && <p className="dashboard-empty">Showing the 5 soonest of {display(stats.expiring.length)} expirations.</p>}
       </Card>
     </div>
     {recentLicenses}
     <Card className="panel dashboard-activity">
-      <div className="panel-heading"><div><h2>Workspace activity</h2><p>Recent events from retained records</p></div>
+      <div className="panel-heading"><div><h2>Workspace activity</h2><p>Latest license and device changes</p></div>
         <div className="actions">
           <div className="range-select dashboard-activity-filter" role="group" aria-label="Activity filter">
             <button type="button" aria-pressed={!importantOnly} onClick={() => setImportantOnly(false)}>All</button>

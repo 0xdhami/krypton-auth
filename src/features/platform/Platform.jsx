@@ -1,6 +1,7 @@
 import { apiPath, portalPath, programPath } from '../../lib/routes'
 import { useState, useEffect } from 'react'
 import { Card } from '../../upstream/card'
+import { ThemeToggle, SectionTabs } from '../../components/Navigation'
 import { Brand } from '../../components/Brand'
 import { statusOf } from '../../model'
 import { Plus, RotateCcw, Upload } from '../../icons'
@@ -128,12 +129,12 @@ function Table({ columns, rows, empty = 'No records yet.' }) {
   const start = Math.min(offset, Math.max(0, Math.floor((matching.length - 1) / 12) * 12))
   return <>
     {rows.length > 0 && <div className="filters"><input className="control" aria-label="Search records" placeholder="Search records" value={query} onChange={event => { setQuery(event.target.value); setOffset(0) }} /></div>}
-    <div className="table-wrap"><table>
+    {matching.length > 0 && <div className="table-wrap"><table>
       <thead><tr>{columns.map(([name]) => <th key={name}>{name}</th>)}</tr></thead>
       <tbody>{matching.slice(start, start + 12).map((row, index) => <tr key={row.id || index}>
-        {columns.map(([name, value]) => <td key={name}>{typeof value === 'function' ? value(row) : row[value] ?? '—'}</td>)}
+        {columns.map(([name, value]) => <td data-label={name} key={name}>{typeof value === 'function' ? value(row) : row[value] ?? '—'}</td>)}
       </tr>)}</tbody>
-    </table></div>
+    </table></div>}
     {matching.length === 0 && <p className="empty">{search ? 'No matching records.' : empty}</p>}
     {matching.length > 12 && <div className="pagination">
       <span>{start + 1}–{Math.min(start + 12, matching.length)} of {matching.length}</span>
@@ -258,7 +259,7 @@ export function PlatformPage({ page, data, mutate, busy, role, grants, workspace
   function section(title, detail, records, columns, options = {}) {
     return <Card className="panel">
       {header(title, detail, (options.fields || options.form) && writer && (!options.owner || owner)
-        ? <Action onClick={() => setEditing(null)}><Plus size={16} />{options.label || 'Add record'}</Action> : null)}
+        ? <Action primary onClick={() => setEditing(null)}><Plus size={16} />{options.label || 'Add record'}</Action> : null)}
       {editing !== undefined && (options.form ? options.form() : options.fields && editor(options.label || title, options.action, options.fields, editing))}
       <Table columns={columns} rows={records || []} empty={options.empty} />
     </Card>
@@ -311,7 +312,8 @@ export function PlatformPage({ page, data, mutate, busy, role, grants, workspace
       { label: 'Grant access', action: 'member-save', fields: [emailField, field('role', 'Role', 'select', { choices: options(['viewer', 'manager']) }), field('apps', 'Applications', 'applications', { required: true }), field('grants', 'Manager permissions', 'multi', { choices: permissionChoices, initial: permissionChoices.map(([key]) => key) }), field('daily', 'Daily key quota (0 for unlimited)', 'number', { initial: 0, min: 0 })] })
   } else if (page === 'resellers' && owner) {
     body = <div className="page-content">
-      <div className="actions">{['Accounts', 'Prices', 'Ledger'].map(name => <Action key={name} primary={(panel || 'Accounts') === name} onClick={() => { setPanel(name); setEditing(undefined) }}>{name}</Action>)}</div>
+      <SectionTabs label="Reseller settings" tabs={[[ 'Accounts', 'Accounts' ], [ 'Prices', 'Prices' ], [ 'Ledger', 'Credit history' ]]}
+        active={panel || 'Accounts'} onSelect={name => { setPanel(name); setEditing(undefined) }} />
       {(panel || 'Accounts') === 'Accounts' && <>
         {section('Reseller accounts', 'The reseller portal shows only the signed-in reseller’s balance, purchases, and keys.', p.resellers,
           [['Name', 'username'], ['Email', 'email'], ['Credits', row => money(row.credits)], ['Access', enabled],
@@ -385,7 +387,8 @@ export function PlatformPage({ page, data, mutate, busy, role, grants, workspace
     </div>
   } else if (page === 'content') {
     body = <div className="page-content">
-      <div className="actions">{['Texts and slides', 'Add-ons'].map(name => <Action key={name} primary={(panel || 'Texts and slides') === name} onClick={() => { setPanel(name); setEditing(undefined) }}>{name}</Action>)}</div>
+      <SectionTabs label="Content type" tabs={[[ 'Texts and slides', 'Texts and slides' ], [ 'Add-ons', 'Add-ons' ]]}
+        active={panel || 'Texts and slides'} onSelect={name => { setPanel(name); setEditing(undefined) }} />
       {panel !== 'Add-ons'
         ? section('Remote content', 'Enabled content is available to signed-in program sessions.', p.content,
           [['Name', 'name'], ['Application', appName], ['Type', 'kind'], ['Value', row => (row.title || row.value).slice(0, 80)], ['State', enabled], ['Manage', row => writer && <div className="actions">{menu('Edit', () => { setConfirm(''); setEditing(row) })}{row.kind === 'Text' && menu('Set license override', () => { setEditing(undefined); setConfirm(row.id) })}</div>]],
@@ -564,8 +567,8 @@ function PortalSecurity({ view, busy, act, result }) {
   const preferences = view.account.preferences || {}
   return <Card className="panel">
     <div className="panel-heading"><div><h2>Account and security</h2><p>{view.account.email}</p></div>
-      <div className="actions">{['Account', 'Security', 'Browsers'].map(name => <Action primary={tab === name} key={name} onClick={() => setTab(name)}>{name}</Action>)}</div>
     </div>
+    <SectionTabs label="Account settings" tabs={[[ 'Account', 'Profile' ], [ 'Security', 'Security' ], [ 'Browsers', 'Browsers' ]]} active={tab} onSelect={setTab} />
     {tab === 'Account' && <RecordForm title="Profile preferences" row={preferences} fields={[
       field('displayName', 'Display name', 'text', { maxLength: 64 }), field('timeZone', 'Time zone', 'text', { placeholder: 'Europe/London' }),
       field('hour12', 'Use a 12-hour clock', 'checkbox'),
@@ -606,7 +609,10 @@ export function Portal({ kind, initialApp }) {
   const [stock, setStock] = useState([])
   const [app, setApp] = useState(initialApp)
   const [register, setRegister] = useState(false)
-  const [securityOpen, setSecurityOpen] = useState(false)
+  const [tab, setTab] = useState('keys')
+  const tabs = customer
+    ? [['keys', 'Licenses'], ['downloads', 'Downloads'], ['addons', 'Add-ons'], ['support', 'Support'], ['account', 'Account']]
+    : [['keys', 'License keys'], ['credits', 'Credit history'], ['account', 'Account']]
   const [securityResult, setSecurityResult] = useState(null)
   const title = customer ? 'Customer portal' : 'Reseller portal'
   useEffect(() => {
@@ -627,7 +633,7 @@ export function Portal({ kind, initialApp }) {
         setRegister(false)
         setNotice('Account created. Sign in with your new credentials.')
       }
-      else if (operation === 'logout') { setView(null); setStock([]); setSecurityResult(null); setSecurityOpen(false) }
+      else if (operation === 'logout') { setView(null); setStock([]); setSecurityResult(null); setTab('keys') }
       else {
         setView(result.view)
         setSecurityResult(result.result)
@@ -650,15 +656,16 @@ export function Portal({ kind, initialApp }) {
     finally { setBusy(false) }
   }
   return <div className="portal-shell">
-    <header className="topbar"><Brand />{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</header>
-    <main className="portal-main">
+    <header className="topbar"><Brand /><div className="actions"><ThemeToggle />{view && <Action disabled={busy} onClick={() => submit('logout', {})}>Sign out</Action>}</div></header>
+    <main className={view ? 'portal-main' : 'portal-main portal-login'}>
+      {view && <SectionTabs label={title} tabs={tabs} active={tab} onSelect={setTab} />}
       <div className="page-heading"><div><h1>{title}</h1>{view && <p>{view.app?.portalWelcome || view.account.preferences?.displayName || view.account.username}</p>}</div>
-        {view && <Action onClick={() => setSecurityOpen(!securityOpen)}>{securityOpen ? 'Close account settings' : 'Account settings'}</Action>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}{notice && <p className="portal-notice" role="status">{notice}</p>}
-      {view && securityOpen && <PortalSecurity view={view} busy={busy} act={act} result={securityResult} />}
+      {view && tab === 'account' && <PortalSecurity view={view} busy={busy} act={act} result={securityResult} />}
       {!view ? <Card className="panel">
-        {customer && <div className="filters"><Action primary={!register} onClick={() => setRegister(false)}>Sign in</Action><Action primary={register} onClick={() => setRegister(true)}>Create account</Action></div>}
+        {customer && <SectionTabs label="Customer access" tabs={[[ 'login', 'Sign in' ], [ 'register', 'Create account' ]]}
+          active={register ? 'register' : 'login'} onSelect={id => { setError(''); setRegister(id === 'register') }} />}
         <RecordForm key={register ? 'register' : 'login'} title={register ? 'Create a customer account' : 'Sign in'} row={{ appId: app }} fields={[
         ...(customer ? [field('appId', 'Application ID', 'text', { required: true })] : []),
         field('username', register ? 'Username' : 'Username or email', 'text', { required: true, autoComplete: 'username' }),
@@ -666,33 +673,45 @@ export function Portal({ kind, initialApp }) {
         field('password', 'Password', 'password', { required: true, minLength: register ? 12 : undefined, autoComplete: register ? 'new-password' : 'current-password' }),
         ...(!register ? [field('code', 'Authenticator or recovery code (if enabled)', 'text', { maxLength: 24, autoComplete: 'one-time-code' })] : []),
       ]} label={register ? 'Create account' : 'Sign in'} saving={busy} submit={values => { if (values.appId) setApp(values.appId); submit(register ? 'register' : 'login', values) }} /></Card>
-        : customer ? <div className="page-content">
+        : tab === 'account' ? null : customer ? <div className="page-content">
+          {tab === 'keys' && <>
           <Card className="panel"><RecordForm title="Redeem a key" label="Redeem" fields={[field('key', 'License key', 'text', { required: true })]} saving={busy} submit={values => act('redeem', values)} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Your licenses</h2></div><Table rows={view.licenses} columns={[
             ['License', 'key'], ['Status', row => badge(row.status)], ['Expiry', row => row.expiresAt ? date(row.expiresAt) : 'Lifetime'],
             ['Devices', row => <div className="actions">{row.devices.map(device => <Action key={device.id} disabled={busy} onClick={() => act('device-reset', { id: row.id, deviceId: device.id })}>Move {device.id}</Action>)}</div>],
           ]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Device reset requests</h2></div><Table rows={view.resets} columns={[['Device', 'deviceId'], ['Status', row => badge(row.status)], ['Requested', row => date(row.createdAt)]]} /></Card>
+          </>}
+          {tab === 'downloads' && <>
           <Card className="panel"><div className="panel-heading"><h2>Available releases</h2></div><Table rows={view.releases.filter(row => row.fileSize)} columns={[['Version', 'version'], ['Channel', 'channel'], ['Download', row => <a className="btn btn-outline" href={apiPath('/portal/customer/download/') + row.id}>Download ZIP</a>]]} /></Card>
           <Card className="panel"><div className="panel-heading"><h2>Protected files</h2></div><Table rows={view.files || []} columns={[
             ['File', 'name'], ['Download', row => <a className="btn btn-outline" href={apiPath('/portal/customer/file/') + row.id}>{row.marked ? 'Download ZIP' : 'Download file'}</a>],
           ]} /></Card>
+          </>}
+          {tab === 'addons' && <>
           <Card className="panel"><RecordForm title="Redeem an add-on" label="Redeem" fields={[field('key', 'Add-on key', 'text', { required: true })]} saving={busy} submit={values => act('redeem-addon', values)} />
             <Table rows={view.entitlements || []} columns={[['Add-on', 'name'], ['Access', row => badge(row.active ? 'Enabled' : 'Expired')], ['Expiry', row => row.expiresAt ? date(row.expiresAt) : 'Permanent']]} />
           </Card>
+          </>}
+          {tab === 'support' && <>
           <Card className="panel"><RecordForm title="Contact support" label="Send" fields={[field('subject', 'Subject', 'text', { required: true }), field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', values)} /></Card>
           {view.threads.map(thread => <Card className="panel" key={thread.id}><div className="panel-heading"><h2>{thread.subject}</h2></div>
             <ThreadMessages thread={thread} path={apiPath('/portal/customer/support/') + thread.id} />
             <RecordForm key={thread.messages.length} title="Reply" label="Send" fields={[field('message', 'Message', 'textarea', { required: true })]} saving={busy} submit={values => act('support', { ...values, id: thread.id })} />
             <FilePicker label="Attach image" accept="image/png,image/jpeg" busy={busy} onSelect={file => attach(thread, file)} />
           </Card>)}
+          </>}
         </div> : <div className="page-content">
+          {tab === 'keys' && <>
           <Card className="panel"><div className="panel-heading"><h2>{money(view.account.credits)} credits available</h2></div>
             <RecordForm title="Purchase keys" label="Purchase" fields={[field('id', 'Price', 'select', { required: true, choices: [['', 'Choose a price'], ...view.prices.map(price => [price.id, price.label + ' · ' + price.credits + ' credits per key'])] }), field('count', 'Quantity', 'number', { min: 1, max: 50, initial: 1 })]} saving={busy} submit={values => act('buy', values)} />
           </Card>
           {stock.length > 0 && <Card className="panel platform-form"><h3>New keys</h3><textarea className="control mono" readOnly value={stock.join('\n')} aria-label="New keys" /></Card>}
           <Card className="panel"><div className="panel-heading"><h2>Purchased keys</h2></div><Table rows={view.licenses} columns={[['Key', 'key'], ['Application', row => view.apps.find(item => item.id === row.appId)?.name], ['Issued', row => date(row.createdAt)]]} /></Card>
+          </>}
+          {tab === 'credits' && (
           <Card className="panel"><div className="panel-heading"><h2>Credit ledger</h2></div><Table rows={view.ledger} columns={[['Action', 'type'], ['Credits', 'amount'], ['Balance', 'balance'], ['When', row => date(row.time)]]} /></Card>
+          )}
         </div>}
     </main>
   </div>

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  AnalyticsBars, AppStack, AppWindow, ArrowDownToLine, Check, ChevronLeft,
+  AppStack, AppWindow, ArrowDownToLine, Check, ChevronDown, ChevronLeft,
   ChevronRight, ChevronsUpDown, CircleCheck, CircleHelp, CodeXml, Copy, Ellipsis,
-  DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseTicket, Package, Palette,
+  DeviceChip, FileList, History, KeyRound, LayoutDashboard, Laptop, LicenseTicket, Package,
   PanelLeft, Plus, RotateCcw, Search, ShieldCheck, Upload, X,
 } from './icons'
 import { Card } from './upstream/card'
+import { ThemeToggle, SectionTabs } from './components/Navigation'
 import { Brand } from './components/Brand'
 import { emptyWorkspace, statusOf, statuses } from './model'
 import { AnalyticsBreakdown, PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
@@ -17,37 +18,31 @@ import { licenseSource, sources, filterKeys } from './features/licenses/filters.
 import './style.css'
 
 const navigation = [
-  ['Workspace', [['dashboard', 'Dashboard', LayoutDashboard], ['analytics', 'Analytics', AnalyticsBars], ['activity', 'Activity log', FileList]]],
-  ['Selling', [['licenses', 'License keys', KeyRound], ['customers', 'Customers', FileList], ['resellers', 'Resellers', LicenseTicket], ['stores', 'Stores', AppStack], ['bots', 'Bots', CodeXml], ['support', 'Support inbox', FileList]]],
-  ['Your app', [['applications', 'Applications', AppWindow], ['settings', 'App settings', PanelLeft], ['devices', 'Devices', Laptop], ['sessions', 'Sessions', History], ['resets', 'Device resets', RotateCcw], ['rules', 'Access rules', ShieldCheck], ['releases', 'Releases', Upload], ['files', 'Protected files', ArrowDownToLine], ['content', 'Texts & add-ons', FileList]]],
-  ['Developer tools', [['api', 'Program API', CodeXml], ['sdk', 'SDK examples', CodeXml], ['developer', 'Developer credentials', KeyRound], ['webhooks', 'Webhooks', Upload], ['mcp', 'Assistant reviews', ShieldCheck], ['team', 'Team access', Package]]],
+  ['Workspace', [
+    ['Overview', LayoutDashboard, [['dashboard', 'Dashboard'], ['analytics', 'Analytics'], ['activity', 'Activity log']]],
+    ['Licenses', KeyRound, [['licenses', 'License keys'], ['devices', 'Devices'], ['sessions', 'Sessions'], ['resets', 'Device resets']]],
+    ['Applications', AppWindow, [['applications', 'Applications'], ['settings', 'App settings'], ['rules', 'Access rules']]],
+    ['Delivery', ArrowDownToLine, [['releases', 'Releases'], ['files', 'Protected files'], ['content', 'Texts & add-ons']]],
+  ]],
+  ['Business', [
+    ['Customers', FileList, [['customers', 'Customers'], ['support', 'Support inbox']]],
+    ['Sales', LicenseTicket, [['resellers', 'Resellers'], ['stores', 'Stores']]],
+  ]],
+  ['Tools', [
+    ['Integrations', CodeXml, [['api', 'Program API'], ['sdk', 'SDK examples'], ['developer', 'Credentials'], ['webhooks', 'Webhooks'], ['bots', 'Bots']]],
+    ['Administration', ShieldCheck, [['team', 'Team access'], ['mcp', 'Assistant reviews']]],
+  ]],
 ]
-const pages = Object.fromEntries(navigation.flatMap(([, items]) => items.map(item => [item[0], item[1]])))
+const pages = Object.fromEntries(navigation.flatMap(([, sections]) => sections.flatMap(([, , tabs]) => tabs)))
 const stateDescriptions = {
-  dashboard: 'Set up applications, manage licenses, and review workspace activity.',
-  licenses: 'Issue, import, and manage software license keys.',
-  applications: 'Configure the software products you issue licenses for.',
-  devices: 'View devices bound to a license and manage access.',
+  dashboard: 'License activity and upcoming renewals',
+  licenses: 'Issue, import and manage keys across your applications.',
+  applications: 'Choose an app to view its keys or edit its details.',
+  devices: 'Select a license to manage its devices.',
   activity: 'Review license changes and device activations.',
   api: 'Integrate license activation and check-ins into your software.',
   analytics: 'Track activations, sign-ins, key issuance, and usage over time.',
-  customers: 'Manage customer sign-in and license redemption.',
-  resellers: 'Manage partner balances, prices and purchases.',
-  stores: 'Map signed orders to license plans and review delivery.',
-  bots: 'Configure authorized Telegram and Discord staff commands.',
-  support: 'Reply to conversations from the customer portal.',
-  settings: 'Manage licensing policy and app credentials.',
-  sessions: 'Review sign-ins and end program sessions.',
-  resets: 'Review customer device move requests.',
-  rules: 'Control application access by device, IP or country.',
-  releases: 'Draft, publish and archive application updates.',
-  files: 'Manage files for active licenses and review download traces.',
-  content: 'Manage remotely delivered text and the add-on catalog.',
-  developer: 'Issue app-scoped read credentials for automation.',
-  webhooks: 'Configure signed notifications and review delivery attempts.',
   sdk: 'Copy integration examples for program sign-in and check-ins.',
-  mcp: 'Connect assistant tools and approve requested changes.',
-  team: 'Grant operators access to specific applications.',
 }
 const platformPages = new Set(['customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
 const restrictedPages = new Set(['resellers', 'stores', 'bots', 'developer', 'webhooks', 'team'])
@@ -120,24 +115,26 @@ function LicenseTable({ records, data, open, selected, toggle, togglePage, custo
   const pageSelected = toggle ? records.filter(license => selected.includes(license.id)).length : 0
   const allSelected = records.length > 0 && pageSelected === records.length
   const partialPage = pageSelected > 0 && !allSelected
-  return <div className="table-wrap"><table>
-    <thead><tr>{toggle && <th scope="col"><input type="checkbox" aria-label="Select all keys on this page"
+  return <div className="table-wrap license-table"><table>
+    <thead><tr>{toggle && <th scope="col"><label><input type="checkbox" aria-label="Select all keys on this page"
       title="Select all keys on this page" checked={allSelected} ref={input => { if (input) input.indeterminate = partialPage }}
       disabled={!records.length || (!allSelected && selected.length + records.length - pageSelected > bulkLimit)}
-      onChange={() => togglePage(records.map(license => license.id), allSelected)} /></th>}<th>License key</th><th>Application</th><th>Status</th><th>Devices</th>{customers && <><th>Customer / note</th><th>Issued / source</th></>}<th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead>
+      onChange={() => togglePage(records.map(license => license.id), allSelected)} /></label></th>}<th>License key</th><th>Application</th><th>Status</th><th>Devices</th>{customers && <><th>Customer / note</th><th>Issued / source</th></>}<th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead>
     <tbody>{records.map(license => {
       const app = appFor(data, license.appId)
       const customer = customers?.get(license.customerId)
-      return <tr key={license.id}>
+      const contact = customer?.username || customer?.email
+      const source = customers && licenseSource(license)
+      return <tr key={license.id} data-selected={selected?.includes(license.id) || undefined}>
         {toggle && <td><input type="checkbox" aria-label={'Select key ending ' + license.key.slice(-4)} checked={selected.includes(license.id)}
           disabled={selected.length === bulkLimit && !selected.includes(license.id)} onChange={() => toggle(license.id)} /></td>}
         <td><button className="key-link" onClick={() => open(license.id)}>{license.key.endsWith('…') ? license.key : <>{license.key.slice(0, Math.min(11, Math.max(0, license.key.length - 8)))}<span>••••</span>{license.key.slice(-4)}</>}</button></td>
         <td><span className="table-app"><AppMark app={app} small />{app?.name}</span></td>
         <td><Status value={statusOf(license)} /></td>
-        <td className="muted"><span className="inline-icon"><Laptop size={14} />{license.devices.length} / {license.limit}</span></td>
+        <td className="muted"><span className="inline-icon"><Laptop size={14} />{license.devices.length} / {license.limit}<span className="device-unit">{license.limit === 1 ? 'device' : 'devices'}</span></span></td>
         {customers && <>
-          <td className="license-table-meta">{customer?.username || customer?.email || '—'}{license.note && <small>{license.note}</small>}</td>
-          <td className="license-table-meta">{dateOr(license.createdAt)}<small>{sources[licenseSource(license)]}</small></td>
+          <td className="license-table-meta">{contact || license.note || '—'}{contact && license.note && <small>{license.note}</small>}</td>
+          <td className="license-table-meta license-issued">{dateOr(license.createdAt)}{source !== 'unknown' && <small>{sources[source]}</small>}</td>
         </>}
         <td className="muted">{dateOr(license.expiresAt, license.duration ? 'On activation' : 'Lifetime')}</td>
         <td><IconButton icon={Ellipsis} label={'Manage ' + license.key.slice(-4)} onClick={() => open(license.id)} /></td>
@@ -207,7 +204,7 @@ function WorkspaceInventory({ data, go, filter }) {
 function RecentLicenses({ data, open, filter }) {
   return (
     <Card className="panel recent">
-      <div className="panel-heading"><div><PanelTitle>Recent licenses</PanelTitle><p>Most recently issued keys</p></div><Button onClick={() => filter('All statuses')}>View all licenses</Button></div>
+      <div className="panel-heading"><div><PanelTitle>Recent licenses</PanelTitle></div><Button onClick={() => filter('All statuses')}>All licenses</Button></div>
       <LicenseTable records={data.licenses.slice(0, 5)} data={data} open={open} empty="Issue your first license to see it here." />
     </Card>
   )
@@ -222,40 +219,38 @@ function activationExample(app, workspace) {
   ].join('\n')
 }
 
-function SetupGuide({ data, go, issue, canIssue, copy, workspace }) {
-  const [guideOpen, setGuideOpen] = useState(() => localStorage.getItem('lc-guide') !== 'hidden')
-  const hasApp = data.applications.length > 0
-  const hasLicense = data.licenses.length > 0
-  const hasActivation = data.licenses.some(license => license.activatedAt) ||
-    data.events.some(event => event.type === 'Activation')
-  const completeCount = [hasApp, hasLicense, hasActivation].filter(Boolean).length
+function SetupGuide({ data, go, issue, canIssue, createApp }) {
   const steps = [
-    [AppWindow, 'Create an application', 'Register the software you want to license.', hasApp, () => go('applications')],
-    [KeyRound, 'Generate a license key', 'Choose how long it lasts and how many devices can use it.', hasLicense, canIssue ? () => issue() : () => go('licenses')],
-    [CodeXml, 'Activate a device', 'Connect your application to the activation endpoint.', hasActivation, () => go('api')],
+    ['Create an application', 'Add the software you sell', data.applications.length > 0, createApp],
+    ['Generate a key', 'Set a duration and device limit', data.licenses.length > 0, canIssue ? () => issue() : () => go('licenses')],
+    ['Activate a device', 'View the API request', data.licenses.some(item => item.activatedAt) ||
+      data.events.some(event => event.type === 'Activation'), () => go('api')],
   ]
-  const request = activationExample(data.applications[0], workspace)
+  const done = steps.filter(([, , complete]) => complete).length
+  const [guideOpen, setGuideOpen] = useState(() => {
+    const saved = localStorage.getItem('lc-guide')
+    return saved ? saved !== 'hidden' : done < steps.length
+  })
   return <Card className="panel setup-card">
-        <div className="setup-content">
-          <div className="setup-heading">
-            <div><PanelTitle>Get started</PanelTitle><p>{completeCount === 3 ? 'Setup complete' : completeCount + ' of 3 steps complete'}</p></div>
-            <Button aria-expanded={guideOpen} aria-controls="setup-guide" onClick={() => {
-              localStorage.setItem('lc-guide', guideOpen ? 'hidden' : 'shown')
-              setGuideOpen(!guideOpen)
-            }}>{guideOpen ? 'Hide guide' : 'Show guide'}</Button>
-          </div>
-          {guideOpen && <div className="setup-detail" id="setup-guide">
-            <ol className="setup-steps">{steps.map(([Icon, title, description, done, action], index) => <li key={title}>
-              <span className={'step-marker' + (done ? ' completed' : '')} aria-label={done ? 'Complete' : 'Pending'}>{done ? <Check size={19} /> : index + 1}</span>
-              <button onClick={() => action()}><span className="step-icon"><Icon size={21} /></span><span><strong>{title}</strong><small>{description}</small></span></button>
-            </li>)}</ol>
-            <section className="request-preview" aria-label="Activation request">
-              <div className="request-heading"><span className="panel-title-icon"><CodeXml size={20} /></span><div><h3>First activation</h3><p>POST {programPath(workspace, '/activate')}</p></div><IconButton icon={Copy} label="Copy activation example" onClick={() => copy(request)} /></div>
-                <pre tabIndex={0}>{'{\n  "appId": "YOUR_APP_ID",\n  "key": "LICENSE_KEY",\n  "deviceId": "DEVICE_ID"\n}'}</pre>
-              <div className="request-status"><span><ShieldCheck size={20} />Device binding</span><strong>Enabled</strong></div>
-            </section>
-          </div>}
-        </div>
+    <button type="button" className="setup-heading" aria-expanded={guideOpen} aria-controls="setup-guide" onClick={() => {
+      localStorage.setItem('lc-guide', guideOpen ? 'hidden' : 'shown')
+      setGuideOpen(!guideOpen)
+    }}>
+      <strong>Getting started</strong>
+      <span>{done === steps.length ? 'Setup complete' : done + ' of 3 complete'}</span>
+      <ChevronDown size={16} />
+    </button>
+    <ol className="setup-steps" id="setup-guide" hidden={!guideOpen}>
+      {steps.map(([title, detail, complete, action], index) => <li key={title}>
+        <button onClick={action}>
+          <span className={'step-marker' + (complete ? ' completed' : '')} aria-label={complete ? 'Complete' : 'Pending'}>
+            {complete ? <Check size={16} /> : index + 1}
+          </span>
+          <span><strong>{title}</strong><small>{detail}</small></span>
+          <ChevronRight size={16} />
+        </button>
+      </li>)}
+    </ol>
   </Card>
 }
 
@@ -286,7 +281,7 @@ function Dialog({ title, description, close, children, side = false }) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} className={side ? 'drawer' : 'modal'} onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === ref.current) close() }}>
+  return <dialog ref={ref} aria-label={title} className={side ? 'drawer' : 'modal'} onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === ref.current) close() }}>
     <div className="dialog-inner">
       <div className="dialog-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div><IconButton icon={X} label="Close" onClick={close} /></div>
       {children}
@@ -396,7 +391,7 @@ function Devices({ data, open }) {
   return <Card className="panel">
     <div className="panel-heading"><div><h2>Device bindings</h2><p>{devices.length} bound {devices.length === 1 ? 'device' : 'devices'}</p></div></div>
     <div className="table-wrap"><table><thead><tr><th>Device</th><th>Application</th><th>License status</th><th>Last seen</th><th>License</th></tr></thead>
-      <tbody>{devices.map(({ device, license }) => <tr key={license.id + device.id}><td><span className="inline-icon"><Laptop size={16} />{device.id}</span></td><td>{appFor(data, license.appId)?.name}</td><td><Status value={statusOf(license)} /></td><td>{relative(device.last)}</td><td><button className="key-link" onClick={() => open(license.id)}>{license.key.slice(0, 8)}…{license.key.slice(-4)}</button></td></tr>)}</tbody>
+      <tbody>{devices.map(({ device, license }) => <tr key={license.id + device.id}><td data-label="Device"><span className="inline-icon"><Laptop size={16} />{device.id}</span></td><td data-label="Application">{appFor(data, license.appId)?.name}</td><td data-label="License status"><Status value={statusOf(license)} /></td><td data-label="Last seen">{relative(device.last)}</td><td data-label="License"><button className="key-link" onClick={() => open(license.id)}>{license.key.slice(0, 8)}…{license.key.slice(-4)}</button></td></tr>)}</tbody>
     </table>{!devices.length && <div className="empty"><Laptop size={22} /><p>Devices appear after a license is activated.</p></div>}</div>
   </Card>
 }
@@ -438,13 +433,20 @@ function Integration({ applications, copy, workspace, sites }) {
 
 function App() {
   const workspacePreference = tenantId ? 'lc-workspace-' + tenantId : 'lc-workspace'
+  const [moreFilters, setMoreFilters] = useState(false)
   const [page, setPage] = useState(getPage)
   const [workspace, setWorkspace] = useState(() => localStorage.getItem(workspacePreference) === 'sample' ? 'sample' : 'live')
-  const [dark, setDark] = useState(() => localStorage.getItem('lc-appearance') !== 'light')
   const [data, setData] = useState(emptyWorkspace)
   const [loaded, setLoaded] = useState(false)
   const [account, setAccount] = useState('Administrator')
   const [menu, setMenu] = useState(false)
+  const [mobile, setMobile] = useState(() => matchMedia('(max-width: 767px)').matches)
+  useEffect(() => {
+    const screen = matchMedia('(max-width: 767px)')
+    const sync = () => { setMobile(screen.matches); setMenu(false) }
+    screen.addEventListener('change', sync)
+    return () => screen.removeEventListener('change', sync)
+  }, [])
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('lc-sidebar') === 'compact')
   const [modal, setModal] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -488,6 +490,10 @@ function App() {
     }
     if (location.hash === '#overview') onHash()
     function onKey(event) {
+      if (event.key === 'Escape') {
+        setMenu(false)
+        if (workspaceMenu.current) workspaceMenu.current.open = false
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         openSearch()
@@ -502,10 +508,7 @@ function App() {
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('keydown', onKey) }
   }, [])
   useLayoutEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    localStorage.setItem('lc-appearance', dark ? 'dark' : 'light')
-  }, [dark])
-  useLayoutEffect(() => {
+    document.title = pages[page] + ' · Krypton Auth'
     if (contentRef.current) contentRef.current.scrollTop = 0
   }, [page, workspace])
   useLayoutEffect(() => {
@@ -623,7 +626,7 @@ function App() {
     go('licenses')
   }
   function toggleSidebar() {
-    if (window.matchMedia('(max-width: 767px)').matches) {
+    if (mobile) {
       setMenu(!menu)
     } else {
       setCollapsed(!collapsed)
@@ -647,6 +650,7 @@ function App() {
     setSelected([])
   }
   function clearFilters() {
+    setOldest(false)
     setStatus('All statuses')
     setAppFilter('')
     setDurationFilter('')
@@ -748,17 +752,22 @@ function App() {
     </details>}
   </div></main></EntryLayout>
 
+  const groups = navigation.map(([group, sections]) => [group, sections.map(([label, Icon, tabs]) =>
+    [label, Icon, tabs.filter(([id]) => (!tenantId || !['team', 'mcp'].includes(id)) && (role === 'owner' || !restrictedPages.has(id)))]
+  ).filter(([, , tabs]) => tabs.length)]).filter(([, sections]) => sections.length)
+  const current = groups.flatMap(([, sections]) => sections).find(([, , tabs]) => tabs.some(([id]) => id === page))
+
   return <div className={'shell' + (menu ? ' menu-open' : '') + (collapsed ? ' compact-sidebar' : '')}>
     <a href="#console-content" className="skip-link" onClick={event => { event.preventDefault(); contentRef.current?.focus() }}>Skip to content</a>
     <header className="topbar">
-      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand href="#dashboard" />
+      <div className="top-left"><button ref={sidebarToggle} type="button" className="icon-button" aria-label="Toggle navigation" aria-controls="console-sidebar" aria-expanded={mobile ? menu : !collapsed} onClick={toggleSidebar}><PanelLeft size={18} /></button><Brand href="#dashboard" />
       </div>
       <div className="top-right">
         <nav className="top-navigation" aria-label="Top navigation">
           <a href="#api">Integration guide</a>
         </nav>
         <button className="top-search" aria-label="Search licenses" onClick={openSearch}><Search size={19} /><span>Search licenses</span><kbd>Ctrl K</kbd></button>
-        <IconButton icon={Palette} label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setDark(!dark)} />
+        <ThemeToggle />
         <button className="avatar" aria-label="Account" title={account} onClick={() => open({ kind: 'account' })}>{account.charAt(0).toUpperCase()}</button>
       </div>
     </header>
@@ -770,17 +779,22 @@ function App() {
         </div>
       </details>
       <nav aria-label="Console">
-        {navigation.map(([group, items]) => <div className="nav-group" key={group}><span>{group}</span>{items.filter(([id]) => (!tenantId || !['team', 'mcp'].includes(id)) && (role === 'owner' || !restrictedPages.has(id))).map(([id, label, Icon]) =>
-          <a href={'#' + id} aria-label={label} title={label} onClick={() => setMenu(false)} aria-current={page === id ? 'page' : undefined} key={id}><Icon size={18} /><span>{label}</span></a>
-        )}</div>)}
+        {groups.map(([group, sections]) => <div className="nav-group" key={group}>
+          <span>{group}</span>
+          {sections.map(([label, Icon, tabs]) =>
+            <a href={'#' + tabs[0][0]} aria-label={label} title={label} onClick={() => setMenu(false)}
+              aria-current={current?.[0] === label ? 'location' : undefined} key={label}>
+              <Icon size={16} /><span>{label}</span>
+            </a>)}
+        </div>)}
       </nav>
       <div className="sidebar-foot"><button aria-label="About this console" title="About this console" onClick={() => open({ kind: 'about' })}><CircleHelp size={18} /><span>About this console</span></button></div>
     </aside>
     {menu && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMenu(false)} />}
-    <main className="content-inset" id="console-content" ref={contentRef} tabIndex={-1}>
-      <div className="page-heading"><div><h1>{pages[page]}</h1><p>{stateDescriptions[page]}</p></div>
+    <main className="content-inset" id="console-content" inert={mobile && menu} ref={contentRef} tabIndex={-1}>
+      {current && <SectionTabs key={current[0]} label={current[0]} tabs={current[2]} active={page} />}
+      <div className="page-heading"><div><h1>{pages[page]}</h1>{!platformPages.has(page) && <p>{stateDescriptions[page]}</p>}</div>
         <div className="page-actions" aria-busy={!loaded}>
-          {page === 'dashboard' && <Button onClick={() => go('analytics')} icon={AnalyticsBars}>View analytics</Button>}
           {['dashboard', 'analytics'].includes(page) && <Button disabled={!loaded || busy || !!modal} onClick={() => dashboardRefresh.current?.()} icon={RotateCcw}>Refresh</Button>}
           {page === 'dashboard' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
@@ -790,7 +804,7 @@ function App() {
       </div>
       {!loaded && !loadError && <LoadingView page={page} />}
       {loaded && page === 'dashboard' && <Dashboard key={workspace} data={data} go={go} open={openLicense} refreshStatus={dashboardSync}
-        setup={<SetupGuide data={data} go={go} issue={issue} canIssue={canIssue} copy={copy} workspace={workspace} />}
+        setup={<SetupGuide data={data} go={go} issue={issue} canIssue={canIssue} createApp={() => role === 'owner' ? open({ kind: 'app' }) : go('applications')} />}
         inventory={<WorkspaceInventory data={data} go={go} filter={filterLicenses} />}
         recentLicenses={<RecentLicenses data={data} open={openLicense} filter={filterLicenses} />}
         renderActivity={events => <ActivityList events={events} data={data} />} />}
@@ -803,10 +817,11 @@ function App() {
           <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Key, device, customer, or note…" value={query} onChange={event => setQuery(event.target.value)} /></label>
           <select aria-label="Application filter" className="control compact" value={appFilter} onChange={event => setAppFilter(event.target.value)}><option value="">All applications</option>{data.applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select>
           <select aria-label="Status filter" className="control compact" value={status} onChange={event => setStatus(event.target.value)}>{['All statuses', ...statuses].map(option => <option key={option}>{option}</option>)}</select>
-          <Button disabled={!filtered} onClick={clearFilters}>Clear filters</Button>
+          <button className="btn btn-outline" aria-expanded={moreFilters} aria-controls="more-filters" onClick={() => setMoreFilters(!moreFilters)}>Filters & sort{(advanced || oldest || appFilter || status !== 'All statuses') && ' · Active'} <ChevronDown size={16} /></button>
+          {canExport && <Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => open({ kind: 'export' })}>Export</Button>}
+          {(filtered || oldest) && <button className="text-action" onClick={clearFilters}>Clear</button>}
         </div>
-        <details className="license-advanced">
-          <summary>More filters{advanced && ' · Active'}</summary>
+        <div id="more-filters" className="license-advanced" hidden={!moreFilters}>
           <div className="filters">
           <select aria-label="License duration" className="control compact" value={durationFilter} onChange={event => setDurationFilter(event.target.value)}>
             <option value="">All durations</option><option value="lifetime">Lifetime</option><option value="short">Up to 30 days</option><option value="long">Over 30 days</option>
@@ -820,15 +835,11 @@ function App() {
           <label className="license-date">Issued from<input className="control compact" type="date" value={from} max={until || undefined} onChange={event => setFrom(event.target.value)} /></label>
           <label className="license-date">Issued through<input className="control compact" type="date" value={until} min={from || undefined} onChange={event => setUntil(event.target.value)} /></label>
           </div>
-        </details>
-        <div className="filters license-result-tools">
-          <label className="license-date">Sort<select className="control compact" value={oldest ? 'oldest' : 'newest'} onChange={event => setOldest(event.target.value === 'oldest')}>
+          <div className="filters license-result-tools">
+            <label className="license-date">Sort<select className="control compact" value={oldest ? 'oldest' : 'newest'} onChange={event => setOldest(event.target.value === 'oldest')}>
             <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
           </select></label>
-          <label className="license-date">Rows per page<select className="control compact" value={pageSize} onChange={event => setPageSize(Number(event.target.value))}>
-            {[10, 25, 50].map(size => <option key={size}>{size}</option>)}
-          </select></label>
-          {canExport && <><Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>Export CSV</Button><Button disabled={!visible.length} onClick={() => download('licenses.txt', visible.map(item => item.key).join('\n'))}>Export TXT</Button></>}
+          </div>
         </div>
         {writer && selected.length > 0 && <div className="filters"><span role="status">{selected.length} selected across pages{hiddenSelected > 0 ? ' · ' + hiddenSelected + ' outside current filters' : ''} · Limit {bulkLimit}</span>{canExport && <Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button>}<Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
         <LicenseTable records={shownLicenses} data={data} open={openLicense} selected={selected} customers={customers}
@@ -839,7 +850,9 @@ function App() {
             const next = [...new Set([...current, ...ids])]
             return next.length <= bulkLimit ? next : current
           })} />
-        <div className="pagination"><span>{visible.length ? activeIndex * pageSize + 1 : 0}–{Math.min((activeIndex + 1) * pageSize, visible.length)} of {visible.length}</span><div><IconButton label="Previous page" icon={ChevronLeft} disabled={activeIndex === 0} onClick={() => setPageIndex(activeIndex - 1)} /><IconButton label="Next page" icon={ChevronRight} disabled={(activeIndex + 1) * pageSize >= visible.length} onClick={() => setPageIndex(activeIndex + 1)} /></div></div>
+        <div className="pagination"><label className="license-date">Rows<select aria-label="Rows per page" className="control compact" value={pageSize} onChange={event => setPageSize(Number(event.target.value))}>
+            {[10, 25, 50].map(size => <option key={size}>{size}</option>)}
+          </select></label><span>{visible.length ? activeIndex * pageSize + 1 : 0}–{Math.min((activeIndex + 1) * pageSize, visible.length)} of {visible.length}</span><div><IconButton label="Previous page" icon={ChevronLeft} disabled={activeIndex === 0} onClick={() => setPageIndex(activeIndex - 1)} /><IconButton label="Next page" icon={ChevronRight} disabled={(activeIndex + 1) * pageSize >= visible.length} onClick={() => setPageIndex(activeIndex + 1)} /></div></div>
       </Card>}
       {loaded && page === 'applications' && <Applications data={data} edit={writer && (!grants || grants.includes('apps')) ? app => open({ kind: 'app', app }) : undefined}
         remove={role === 'owner' ? app => open({ kind: 'app-delete', app }) : undefined} filter={id => filterLicenses('All statuses', id)} />}
@@ -855,6 +868,14 @@ function App() {
       {loaded && platformPages.has(page) && <PlatformPage key={page + workspace} page={page} data={data} mutate={mutate} busy={busy} role={role} grants={grants} workspace={workspace} reload={() => setReload(reload + 1)} />}
       {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><div className="actions"><a href={portalPath('customer')}>Customer portal</a><a href={portalPath('reseller')}>Reseller portal</a><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></div></footer>}
     </main>
+    {modal?.kind === 'export' && canExport && <Dialog title="Export licenses"
+      description={fmt.format(visible.length) + (visible.length === 1 ? ' key matches' : ' keys match') + ' your filters. Choose a file format.'} close={close}>
+      <p className="muted">CSV includes license details. TXT contains one key per line.</p>
+      <div className="dialog-actions">
+        <Button onClick={() => { download('licenses.txt', visible.map(item => item.key).join('\n')); close() }}>Export TXT</Button>
+        <Button variant="primary" onClick={() => { exportCsv(visible, data); close() }}>Export CSV</Button>
+      </div>
+    </Dialog>}
     {modal?.kind === 'app' && <Dialog title={modal.app ? 'Edit application' : 'New application'} description={modal.fromIssue ? 'Create an application before issuing a license.' : 'Set the application name and description.'} close={close}>
       {error && <p className="error" role="alert">{error}</p>}
       <ApplicationForm app={modal.app} busy={busy} save={values => mutate(modal.app ? 'edit-app' : 'create-app', { ...values, id: modal.app?.id })} />

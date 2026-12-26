@@ -1,14 +1,16 @@
 import { useState } from 'react'
+import { ThemeToggle } from '../components/Navigation'
 import { Brand } from '../components/Brand'
 import { ArrowDownToLine, KeyRound, Laptop, ShieldCheck } from '../icons'
 import './entry.css'
 
 export function EntryLayout({ children, landing = false }) {
-  return <div className="entry dark">
+  return <div className="entry">
     <header className="entry-header"><Brand />
       <nav aria-label="Main navigation">
-        <a href="/login" className="entry-link">Sign in</a>
-        <a href="/signup" className="btn btn-primary">{landing ? 'Create account' : 'Sign up'}</a>
+        <ThemeToggle />
+        {landing && <a href="/login" className="entry-link">Sign in</a>}
+        {landing && <a href="/signup" className="btn btn-primary">Create account</a>}
       </nav>
     </header>
     {children}
@@ -17,26 +19,53 @@ export function EntryLayout({ children, landing = false }) {
 }
 
 const features = [
-  { Icon: KeyRound, name: 'License keys', detail: 'Issue, renew, or revoke keys for each software product.' },
-  { Icon: Laptop, name: 'Device access', detail: 'Set activation limits and manage devices and active sessions.' },
-  { Icon: ArrowDownToLine, name: 'Software delivery', detail: 'Publish releases and share protected files with licensed customers.' },
+  { Icon: KeyRound, name: 'License keys', detail: 'Renew, pause or revoke a key for any application.' },
+  { Icon: Laptop, name: 'Device access', detail: 'Set device limits and review reset requests.' },
+  { Icon: ArrowDownToLine, name: 'Software delivery', detail: 'Publish releases and share protected files.' },
 ]
+
+const exampleCounts = [6, 12, 10, 13, 9, 17, 11, 8, 15, 11, 18, 21, 13, 10, 16, 24, 14, 13, 22, 25, 20, 14, 19, 28, 17, 25, 32, 26, 35, 31]
+
+function WorkspacePreview() {
+  const [days, setDays] = useState(30)
+  const counts = exampleCounts.slice(-days)
+  const max = Math.max(...counts)
+  return <section className="preview" aria-label="Example workspace">
+    <div className="preview-top"><span>Example workspace</span><span>Atlas Studio</span></div>
+    <div className="preview-body">
+      <div className="preview-heading">
+        <h2>Device activations</h2>
+        <div className="range-select" role="group" aria-label="Preview date range">
+          {[7, 30].map(n => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{n}d</button>)}
+        </div>
+      </div>
+      <p aria-live="polite"><strong>{counts.reduce((sum, n) => sum + n, 0)}</strong> in the last {days} days</p>
+      <div className="preview-bars" aria-hidden="true">
+        {counts.map((value, index) => <i key={index} title={value + ' activations'} style={{ height: value / max * 100 + '%' }} />)}
+      </div>
+      <div className="preview-axis"><span>{days - 1} days ago</span><span>Today</span></div>
+    </div>
+    <div className="preview-key"><KeyRound size={16} /><code>ATL–••••–7F2C</code><span className="status active"><i />Active</span></div>
+  </section>
+}
 
 export function Landing() {
   return <EntryLayout landing>
     <main className="entry-home">
       <section className="entry-hero">
-        <p className="entry-kicker">Software licensing for developers</p>
-        <h1>Manage licenses for the software you ship.</h1>
-        <p className="entry-lead">Issue keys, manage activations, and deliver updates from your own Krypton Auth workspace.</p>
-        <div className="entry-actions">
-          <a className="btn btn-primary" href="/signup">Create an account</a>
-          <a className="btn btn-outline" href="/login">Sign in</a>
+        <div>
+          <h1>Licensing for the software you ship</h1>
+          <p className="entry-lead">Issue license keys, see which devices are active, and deliver updates to your customers.</p>
+          <div className="entry-actions">
+            <a className="btn btn-primary" href="/signup">Create account</a>
+            <a className="btn btn-outline" href="/login">Sign in</a>
+          </div>
         </div>
+        <WorkspacePreview />
       </section>
       <section className="entry-features" aria-label="Krypton Auth features">
         {features.map(({ Icon, name, detail }) => <article key={name}>
-          <Icon size={20} /><h2>{name}</h2><p>{detail}</p>
+          <Icon size={18} /><h2>{name}</h2><p>{detail}</p>
         </article>)}
       </section>
     </main>
