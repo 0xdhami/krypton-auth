@@ -300,6 +300,8 @@ test('signed outgoing webhooks retain event IDs across backed-off delivery attem
     return new Response(null, { status: captured.length === 1 ? 503 : 204 })
   }
   try {
+    await call('/api/workspace?refresh=dashboard', { background: true })
+    assert.equal(captured.length, 0)
     await call('/api/workspace', { background: true })
     const first = (await call('/api/workspace')).data.platform.deliveries[0]
     assert.equal(first.status, 'Queued')

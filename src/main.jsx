@@ -11,6 +11,7 @@ import { Brand } from './components/Brand'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
 import { PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
+import { Dashboard } from './features/dashboard/Dashboard'
 import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
 import './style.css'
 
@@ -23,7 +24,7 @@ const navigation = [
 const pages = Object.fromEntries(navigation.flatMap(([, items]) => items.map(item => [item[0], item[1]])))
 const stateDescriptions = {
   overview: 'Set up licensing and manage access for your applications.',
-  dashboard: 'Track license usage and device activations over time.',
+  dashboard: 'Monitor license usage, program sessions, and requests that need attention.',
   licenses: 'Issue, import, and manage software license keys.',
   applications: 'Configure the software products you issue licenses for.',
   devices: 'View devices bound to a license and manage access.',
@@ -283,20 +284,15 @@ function LoadingView({ page }) {
   const dashboard = page === 'overview' || page === 'dashboard'
   return <div className="page-content" aria-busy="true" role="status">
     <span className="sr-only">Loading workspace</span>
-    {dashboard && <div className="metrics" aria-hidden="true">{[1, 2, 3, 4].map(index => <div className="metric-button" key={index}><span className="skeleton" /><span className="skeleton figure" /><span className="skeleton subline" /></div>)}</div>}
+    {dashboard && <div className={page === 'dashboard' ? 'dashboard-metrics' : 'metrics'} aria-hidden="true">
+      {Array.from({ length: page === 'dashboard' ? 6 : 4 }, (_, index) =>
+        <div className="metric-button" key={index}><span className="skeleton" /><span className="skeleton figure" /><span className="skeleton subline" /></div>)}
+    </div>}
     <Card className={'panel loading-panel' + (dashboard ? ' loading-chart' : '')} aria-hidden="true">
       <span className="skeleton" />
       {dashboard && <span className="skeleton figure" />}
       <span className="skeleton area" />
     </Card>
-  </div>
-}
-
-function Dashboard({ data, go, filter }) {
-  return <div className="page-content">
-    <LicenseMetrics data={data} go={go} filter={filter} />
-    <ActivationChart events={data.events} />
-    <RecentActivity data={data} go={go} />
   </div>
 }
 
@@ -491,11 +487,13 @@ function App() {
   const [eventFilter, setEventFilter] = useState('All events')
   const [logLimit, setLogLimit] = useState(25)
   const [reload, setReload] = useState(0)
+  const [dashboardSync, setDashboardSync] = useState({ updatedAt: 0, error: false })
   const workspaceMenu = useRef(null)
   const searchRef = useRef(null)
   const focusSearch = useRef(false)
   const contentRef = useRef(null)
   const sidebarToggle = useRef(null)
+  const dashboardRefresh = useRef(null)
 
   useEffect(() => {
     function onHash() { setPage(getPage()); setMenu(false) }
@@ -552,6 +550,7 @@ function App() {
         setAccount(result.account)
         setRole(result.role)
         setGrants(result.grants)
+        setDashboardSync({ updatedAt: Date.now(), error: false })
         setLoaded(true)
       })
       .catch(error => {
@@ -559,6 +558,41 @@ function App() {
       })
     return () => abort.abort()
   }, [workspace, reload, workspacePreference])
+  useEffect(() => {
+    if (page !== 'dashboard' || !loaded || busy || modal) return
+    const abort = new AbortController()
+    let pending = false
+    const refresh = async () => {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const response = await fetch(apiPath('/workspace') + '?workspace=' + workspace + '&refresh=dashboard', { signal: abort.signal })
+        if (abort.signal.aborted) return
+        if (response.status === 401 || response.status === 403) {
+          setReload(value => value + 1)
+          return
+        }
+        if (!response.ok) throw new Error('Refresh failed')
+        const result = await response.json()
+        if (abort.signal.aborted) return
+        setData(result.data)
+        setRole(result.role)
+        setGrants(result.grants)
+        setDashboardSync({ updatedAt: Date.now(), error: false })
+      } catch {
+        if (!abort.signal.aborted) setDashboardSync(current => ({ ...current, error: true }))
+      } finally { pending = false }
+    }
+    dashboardRefresh.current = refresh
+    const timer = setInterval(refresh, 30_000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      abort.abort()
+      dashboardRefresh.current = null
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [page, workspace, loaded, busy, modal])
   useEffect(() => {
     if (!toast) return
     const timeout = setTimeout(() => setToast(''), 3600)
@@ -754,7 +788,7 @@ function App() {
     <main className="content-inset" id="console-content" ref={contentRef} tabIndex={-1}>
       <div className="page-heading"><div><h1>{pages[page]}</h1><p>{stateDescriptions[page]}</p></div>
         <div className="page-actions" aria-busy={!loaded}>
-          {page === 'dashboard' && <Button disabled={!loaded} onClick={() => go('activity')} icon={History}>View activity</Button>}
+          {page === 'dashboard' && <Button disabled={!loaded || busy || !!modal} onClick={() => dashboardRefresh.current?.()} icon={RotateCcw}>Refresh dashboard</Button>}
           {page === 'overview' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
@@ -763,7 +797,9 @@ function App() {
       </div>
       {!loaded && !loadError && <LoadingView page={page} />}
       {loaded && page === 'overview' && <Overview data={data} go={go} open={openLicense} filter={filterLicenses} issue={issue} copy={copy} workspace={workspace} />}
-      {loaded && page === 'dashboard' && <Dashboard data={data} go={go} filter={filterLicenses} />}
+      {loaded && page === 'dashboard' && <Dashboard key={workspace} data={data} go={go} filter={filterLicenses} open={openLicense}
+        issue={issue} canIssue={canIssue} preferenceKey={'lc-dashboard-' + (tenantId || 'owner') + '-' + workspace}
+        refreshStatus={dashboardSync} renderActivity={events => <ActivityList events={events} data={data} />} />}
       {loaded && page === 'licenses' && <Card className="panel">
         <div className="filters">
           <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>

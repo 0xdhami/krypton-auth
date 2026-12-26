@@ -838,7 +838,9 @@ export default {
       if (workspace === 'sample' && access.role !== 'owner') throw new HttpError(403, 'Switch to the Live workspace to view your applications.')
       if (pathname === '/api/workspace' && method === 'GET') {
         const data = workspace === 'live' ? live : (await readWorkspace(env.DB, workspace)).data
-        if (workspace === 'live' && data.platform.deliveries.length) ctx?.waitUntil(deliverDue(env, readWorkspace, updateWorkspace).catch(() => {}))
+        if (workspace === 'live' && url.searchParams.get('refresh') !== 'dashboard' && data.platform.deliveries.length) {
+          ctx?.waitUntil(deliverDue(env, readWorkspace, updateWorkspace).catch(() => {}))
+        }
         return json({ data: workspaceView(data, access), account: access.email, role: access.role, grants: access.grants ?? null })
       }
       if (method === 'POST' && (pathname === '/api/manage' || pathname === '/api/test')) {
