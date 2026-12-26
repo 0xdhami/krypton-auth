@@ -121,8 +121,9 @@ function manage(data, payload, actor = null) {
       keys.push(key)
     }
     if (data.licenses.length + keys.length > MAX_LICENCES) throw new HttpError(409, 'This workspace has reached its license limit.')
+    const source = action === 'import' ? 'imported' : actor === 'Signed store' ? 'store' : actor === 'Customer registration' ? 'trial' : 'generated'
     const added = keys.map(key => ({
-      id: crypto.randomUUID(), key, appId: app.id, note, duration: duration || null, issuer: actor,
+      id: crypto.randomUUID(), key, appId: app.id, note, duration: duration || null, issuer: actor, source,
       limit, createdAt: now, activatedAt: null, expiresAt: null, banned: false, pausedAt: null, devices: [],
     }))
     data.licenses.unshift(...added)

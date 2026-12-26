@@ -6,7 +6,7 @@ export class HttpError extends Error {
 }
 
 export const short = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
-export const mask = key => key.slice(0, 8) + '…'
+export const mask = key => key.slice(0, Math.min(8, Math.floor(key.length / 2))) + '…'
 
 export function json(body, status = 200, extraHeaders = {}) {
   return Response.json(body, {

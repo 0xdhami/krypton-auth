@@ -8,11 +8,12 @@ import {
 } from './icons'
 import { Card } from './upstream/card'
 import { Brand } from './components/Brand'
-import { DAY, emptyWorkspace, statusOf, statuses } from './model'
+import { emptyWorkspace, statusOf, statuses } from './model'
 import { AnalyticsBreakdown, PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
 import { Analytics, Dashboard } from './features/dashboard/Dashboard'
 import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
+import { licenseSource, sources, filterKeys } from './features/licenses/filters.js'
 import './style.css'
 
 const navigation = [
@@ -115,7 +116,7 @@ function exportCsv(records, data) {
   download('licenses.csv', [header, ...rows].map(row => row.map(escape).join(',')).join('\r\n'), 'text/csv')
 }
 
-function LicenseTable({ records, data, open, selected, toggle, togglePage, empty = 'No licenses found.' }) {
+function LicenseTable({ records, data, open, selected, toggle, togglePage, customers, empty = 'No licenses found.' }) {
   const pageSelected = toggle ? records.filter(license => selected.includes(license.id)).length : 0
   const allSelected = records.length > 0 && pageSelected === records.length
   const partialPage = pageSelected > 0 && !allSelected
@@ -123,16 +124,21 @@ function LicenseTable({ records, data, open, selected, toggle, togglePage, empty
     <thead><tr>{toggle && <th scope="col"><input type="checkbox" aria-label="Select all keys on this page"
       title="Select all keys on this page" checked={allSelected} ref={input => { if (input) input.indeterminate = partialPage }}
       disabled={!records.length || (!allSelected && selected.length + records.length - pageSelected > bulkLimit)}
-      onChange={() => togglePage(records.map(license => license.id), allSelected)} /></th>}<th>License key</th><th>Application</th><th>Status</th><th>Devices</th><th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead>
+      onChange={() => togglePage(records.map(license => license.id), allSelected)} /></th>}<th>License key</th><th>Application</th><th>Status</th><th>Devices</th>{customers && <><th>Customer / note</th><th>Issued / source</th></>}<th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead>
     <tbody>{records.map(license => {
       const app = appFor(data, license.appId)
+      const customer = customers?.get(license.customerId)
       return <tr key={license.id}>
         {toggle && <td><input type="checkbox" aria-label={'Select key ending ' + license.key.slice(-4)} checked={selected.includes(license.id)}
           disabled={selected.length === bulkLimit && !selected.includes(license.id)} onChange={() => toggle(license.id)} /></td>}
-        <td><button className="key-link" onClick={() => open(license.id)}>{license.key.slice(0, 11)}<span>••••</span>{license.key.slice(-4)}</button></td>
+        <td><button className="key-link" onClick={() => open(license.id)}>{license.key.endsWith('…') ? license.key : <>{license.key.slice(0, Math.min(11, Math.max(0, license.key.length - 8)))}<span>••••</span>{license.key.slice(-4)}</>}</button></td>
         <td><span className="table-app"><AppMark app={app} small />{app?.name}</span></td>
         <td><Status value={statusOf(license)} /></td>
         <td className="muted"><span className="inline-icon"><Laptop size={14} />{license.devices.length} / {license.limit}</span></td>
+        {customers && <>
+          <td className="license-table-meta">{customer?.username || customer?.email || '—'}{license.note && <small>{license.note}</small>}</td>
+          <td className="license-table-meta">{dateOr(license.createdAt)}<small>{sources[licenseSource(license)]}</small></td>
+        </>}
         <td className="muted">{dateOr(license.expiresAt, license.duration ? 'On activation' : 'Lifetime')}</td>
         <td><IconButton icon={Ellipsis} label={'Manage ' + license.key.slice(-4)} onClick={() => open(license.id)} /></td>
       </tr>
@@ -333,6 +339,7 @@ function LicenseDetail({ license, data, copy, submit, busy, allowTest, readOnly 
       <div><dt>Issued</dt><dd>{dateOr(license.createdAt)}</dd></div><div><dt>Expires</dt><dd>{dateOr(license.expiresAt, license.duration ? 'On activation' : 'Lifetime')}</dd></div>
       <div><dt>Activated</dt><dd>{dateOr(license.activatedAt)}</dd></div><div><dt>Device limit</dt><dd>{license.limit}</dd></div>
       <div><dt>Support ID</dt><dd>{license.id.slice(0, 8)}</dd></div><div><dt>Issued by</dt><dd>{license.issuer || 'Console'}</dd></div>
+      <div><dt>Source</dt><dd>{sources[licenseSource(license)]}</dd></div>
       <div><dt>Last program sign-in</dt><dd>{lastSignIn ? dateTime.format(lastSignIn) : '—'}</dd></div><div><dt>Recorded sign-ins</dt><dd>{sessions.length}</dd></div>
       <div><dt>Online sessions</dt><dd>{online}</dd></div>
       {customer && <div><dt>Customer</dt><dd>{customer.username}<br />{customer.email}</dd></div>}
@@ -456,6 +463,11 @@ function App() {
   const [appFilter, setAppFilter] = useState('')
   const [durationFilter, setDurationFilter] = useState('')
   const [issuedFilter, setIssuedFilter] = useState('')
+  const [source, setSource] = useState('')
+  const [from, setFrom] = useState('')
+  const [until, setUntil] = useState('')
+  const [oldest, setOldest] = useState(false)
+  const [pageSize, setPageSize] = useState(10)
   const [pageIndex, setPageIndex] = useState(0)
   const [eventFilter, setEventFilter] = useState('All events')
   const [logLimit, setLogLimit] = useState(25)
@@ -576,7 +588,7 @@ function App() {
     const timeout = setTimeout(() => setToast(''), 3600)
     return () => clearTimeout(timeout)
   }, [toast])
-  useEffect(() => { setPageIndex(0) }, [query, status, appFilter, durationFilter, issuedFilter])
+  useEffect(() => { setPageIndex(0) }, [query, status, appFilter, durationFilter, issuedFilter, source, from, until, oldest, pageSize])
 
   function go(next) {
     location.hash = next
@@ -631,19 +643,24 @@ function App() {
     setLoadError('')
     setWorkspace(next)
     setModal(null)
+    clearFilters()
+    setSelected([])
+  }
+  function clearFilters() {
     setStatus('All statuses')
     setAppFilter('')
     setDurationFilter('')
     setIssuedFilter('')
+    setSource('')
+    setFrom('')
+    setUntil('')
     setQuery('')
-    setSelected([])
+    setPageIndex(0)
   }
   function filterLicenses(nextStatus = 'All statuses', nextApp = '') {
+    clearFilters()
     setStatus(nextStatus)
     setAppFilter(nextApp)
-    setDurationFilter('')
-    setIssuedFilter('')
-    setQuery('')
     go('licenses')
   }
   async function copy(value) {
@@ -686,19 +703,16 @@ function App() {
     else open({ kind: 'app', fromIssue: true })
   }
 
-  const search = query.trim().toLowerCase()
-  const issuedSince = issuedFilter ? Date.now() - Number(issuedFilter) * DAY : 0
-  const visible = data.licenses.filter(license => {
-    const duration = license.duration ? license.duration <= 30 * DAY ? 'short' : 'long' : 'lifetime'
-    const values = [license.id, license.key, license.note, appFor(data, license.appId)?.name, ...license.devices.map(device => device.id)]
-    return (!appFilter || license.appId === appFilter)
-      && (status === 'All statuses' || statusOf(license) === status)
-      && (!durationFilter || duration === durationFilter)
-      && (!issuedFilter || license.createdAt >= issuedSince)
-      && (!search || values.some(value => value?.toLowerCase().includes(search)))
-  })
-  const activeIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / 10) - 1))
-  const shownLicenses = visible.slice(activeIndex * 10, activeIndex * 10 + 10)
+  const customers = new Map((data.platform?.customers || []).map(customer => [customer.id, customer]))
+  const visible = page === 'licenses' ? filterKeys(data, customers, {
+    query, status, appFilter, durationFilter, issuedFilter, source, from, until, oldest,
+  }) : []
+  const selectedIds = new Set(selected)
+  const hiddenSelected = selected.length - visible.filter(license => selectedIds.has(license.id)).length
+  const activeIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / pageSize) - 1))
+  const shownLicenses = visible.slice(activeIndex * pageSize, (activeIndex + 1) * pageSize)
+  const advanced = Boolean(durationFilter || issuedFilter || source || from || until)
+  const filtered = Boolean(query.trim() || status !== 'All statuses' || appFilter || advanced)
   const events = data.events.filter(event => eventFilter === 'All events' || (eventFilter === 'Activations') === (event.type === 'Activation'))
   const modalLicense = modal?.kind === 'license' ? data.licenses.find(license => license.id === modal.id) : null
   const openLicense = id => open({ kind: 'license', id })
@@ -785,27 +799,47 @@ function App() {
         renderActivations={points => <ActivationChart points={points} />}
         renderBreakdown={(since, now) => <AnalyticsBreakdown data={data} since={since} now={now} />} />}
       {loaded && page === 'licenses' && <Card className="panel">
-        <div className="filters">
-          <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <div className="filters license-filter-bar">
+          <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Key, device, customer, or note…" value={query} onChange={event => setQuery(event.target.value)} /></label>
           <select aria-label="Application filter" className="control compact" value={appFilter} onChange={event => setAppFilter(event.target.value)}><option value="">All applications</option>{data.applications.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select>
           <select aria-label="Status filter" className="control compact" value={status} onChange={event => setStatus(event.target.value)}>{['All statuses', ...statuses].map(option => <option key={option}>{option}</option>)}</select>
+          <Button disabled={!filtered} onClick={clearFilters}>Clear filters</Button>
+        </div>
+        <details className="license-advanced">
+          <summary>More filters{advanced && ' · Active'}</summary>
+          <div className="filters">
           <select aria-label="License duration" className="control compact" value={durationFilter} onChange={event => setDurationFilter(event.target.value)}>
             <option value="">All durations</option><option value="lifetime">Lifetime</option><option value="short">Up to 30 days</option><option value="long">Over 30 days</option>
           </select>
           <select aria-label="Issued date" className="control compact" value={issuedFilter} onChange={event => setIssuedFilter(event.target.value)}>
             <option value="">Any issue date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
           </select>
-          {canExport && <><Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>CSV</Button><Button disabled={!visible.length} onClick={() => download('licenses.txt', visible.map(item => item.key).join('\n'))}>TXT</Button></>}
+          <select aria-label="Key source" className="control compact" value={source} onChange={event => setSource(event.target.value)}>
+            <option value="">All sources</option>{Object.entries(sources).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <label className="license-date">Issued from<input className="control compact" type="date" value={from} max={until || undefined} onChange={event => setFrom(event.target.value)} /></label>
+          <label className="license-date">Issued through<input className="control compact" type="date" value={until} min={from || undefined} onChange={event => setUntil(event.target.value)} /></label>
+          </div>
+        </details>
+        <div className="filters license-result-tools">
+          <label className="license-date">Sort<select className="control compact" value={oldest ? 'oldest' : 'newest'} onChange={event => setOldest(event.target.value === 'oldest')}>
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select></label>
+          <label className="license-date">Rows per page<select className="control compact" value={pageSize} onChange={event => setPageSize(Number(event.target.value))}>
+            {[10, 25, 50].map(size => <option key={size}>{size}</option>)}
+          </select></label>
+          {canExport && <><Button icon={ArrowDownToLine} disabled={!visible.length} onClick={() => exportCsv(visible, data)}>Export CSV</Button><Button disabled={!visible.length} onClick={() => download('licenses.txt', visible.map(item => item.key).join('\n'))}>Export TXT</Button></>}
         </div>
-        {writer && selected.length > 0 && <div className="filters"><span role="status">{selected.length} selected across pages · Limit {bulkLimit}</span>{canExport && <Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button>}<Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
-        <LicenseTable records={shownLicenses} data={data} open={openLicense} selected={selected}
+        {writer && selected.length > 0 && <div className="filters"><span role="status">{selected.length} selected across pages{hiddenSelected > 0 ? ' · ' + hiddenSelected + ' outside current filters' : ''} · Limit {bulkLimit}</span>{canExport && <Button onClick={() => copy(data.licenses.filter(item => selected.includes(item.id)).map(item => item.key).join('\n'))}>Copy keys</Button>}<Button onClick={() => open({ kind: 'bulk' })}>Bulk action</Button><Button onClick={() => setSelected([])}>Clear</Button></div>}
+        <LicenseTable records={shownLicenses} data={data} open={openLicense} selected={selected} customers={customers}
+          empty={filtered ? 'No license keys match your filters.' : 'No license keys yet. Generate or import keys to get started.'}
           toggle={writer ? id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : current.length < bulkLimit ? [...current, id] : current) : undefined}
           togglePage={(ids, clear) => setSelected(current => {
             if (clear) return current.filter(id => !ids.includes(id))
             const next = [...new Set([...current, ...ids])]
             return next.length <= bulkLimit ? next : current
           })} />
-        <div className="pagination"><span>{visible.length ? activeIndex * 10 + 1 : 0}–{Math.min((activeIndex + 1) * 10, visible.length)} of {visible.length}</span><div><IconButton label="Previous page" icon={ChevronLeft} disabled={activeIndex === 0} onClick={() => setPageIndex(activeIndex - 1)} /><IconButton label="Next page" icon={ChevronRight} disabled={(activeIndex + 1) * 10 >= visible.length} onClick={() => setPageIndex(activeIndex + 1)} /></div></div>
+        <div className="pagination"><span>{visible.length ? activeIndex * pageSize + 1 : 0}–{Math.min((activeIndex + 1) * pageSize, visible.length)} of {visible.length}</span><div><IconButton label="Previous page" icon={ChevronLeft} disabled={activeIndex === 0} onClick={() => setPageIndex(activeIndex - 1)} /><IconButton label="Next page" icon={ChevronRight} disabled={(activeIndex + 1) * pageSize >= visible.length} onClick={() => setPageIndex(activeIndex + 1)} /></div></div>
       </Card>}
       {loaded && page === 'applications' && <Applications data={data} edit={writer && (!grants || grants.includes('apps')) ? app => open({ kind: 'app', app }) : undefined}
         remove={role === 'owner' ? app => open({ kind: 'app-delete', app }) : undefined} filter={id => filterLicenses('All statuses', id)} />}
@@ -846,7 +880,7 @@ function App() {
       {error && <p className="error" role="alert">{error}</p>}
       <LicenseDetail key={modalLicense.id} license={modalLicense} data={data} copy={copy} busy={busy} readOnly={!writer} allowTest={workspace === 'sample'} submit={(action, values) => mutate(action, { id: modalLicense.id, ...values })} />
     </Dialog>}
-    {modal?.kind === 'bulk' && <Dialog title="Apply bulk action" description={'This changes ' + selected.length + ' selected keys.'} close={close}>
+    {modal?.kind === 'bulk' && <Dialog title="Apply bulk action" description={hiddenSelected > 0 ? `This changes ${selected.length} selected keys, including ${hiddenSelected} outside the current filters.` : `This changes ${selected.length} selected keys.`} close={close}>
       {error && <p className="error" role="alert">{error}</p>}
       <form onSubmit={event => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); mutate('bulk', { ...values, ids: selected }) }}>
         <Field label="Action"><select className="control" name="operation">{['pause', 'resume', 'ban', 'unban', 'reset', 'extend', 'delete'].map(action => <option key={action} value={action}>{action === 'extend' ? 'Adjust time' : action}</option>)}</select></Field>

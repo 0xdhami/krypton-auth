@@ -411,3 +411,14 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
 @media (max-width: 22rem) {
   .chart-card .panel-heading { flex-wrap: wrap; }
 }
+.license-filter-bar .search-field { flex: 1 1 16rem; min-width: min(100%, 16rem); }
+.license-advanced { border-top: 1px solid var(--line); padding: .75rem 1.25rem; }
+.license-advanced summary { cursor: pointer; width: fit-content; font-weight: 550; }
+.license-advanced .filters { padding: .75rem 0 .125rem; }
+.license-result-tools { border-top: 1px solid var(--line); }
+.license-date { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted-foreground); font-size: .875rem; }
+.license-table-meta { min-width: 9rem; max-width: 13rem; white-space: normal; overflow-wrap: anywhere; }
+.license-table-meta small { display: block; margin-top: .125rem; color: var(--muted-foreground); font-size: .8125rem; }
+@media (max-width: 40rem) {
+  .license-advanced { padding-inline: .75rem; }
+}
