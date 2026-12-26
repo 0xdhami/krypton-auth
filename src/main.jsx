@@ -784,7 +784,7 @@ function App() {
           {sections.map(([label, Icon, tabs]) =>
             <a href={'#' + tabs[0][0]} aria-label={label} title={label} onClick={() => setMenu(false)}
               aria-current={current?.[0] === label ? 'location' : undefined} key={label}>
-              <Icon size={16} /><span>{label}</span>
+              <Icon size={18} /><span>{label}</span>
             </a>)}
         </div>)}
       </nav>

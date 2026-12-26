@@ -40,8 +40,12 @@ export function SectionTabs({ label, tabs, active, onSelect }) {
       }
     }
     place()
+    let barWidth = nav.clientWidth
     const observer = new ResizeObserver(() => {
-      if (marker.current.offsetLeft !== tab.offsetLeft || marker.current.offsetWidth !== tab.offsetWidth) place()
+      if (barWidth !== nav.clientWidth || marker.current.offsetLeft !== tab.offsetLeft || marker.current.offsetWidth !== tab.offsetWidth) {
+        barWidth = nav.clientWidth
+        place()
+      }
     })
     observer.observe(nav)
     for (const item of nav.children) observer.observe(item)
