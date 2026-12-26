@@ -154,7 +154,7 @@ export function Landing() {
     <main className="entry-home">
       <section className="entry-hero">
         <div>
-          <p className="home-kicker"><KeyRound size={17} />Software licensing</p>
+          <p className="home-kicker"><KeyRound size={19} />Software licensing</p>
           <h1>Krypton <span>Auth</span></h1>
         <p className="entry-lead">Issue license keys, set device limits and deliver updates to your customers from one workspace.</p>
         <div className="entry-actions">

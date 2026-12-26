@@ -148,11 +148,20 @@ function initGlass(canvas,image) {
       result+=sky*(.13*fresnel+.06*band(edge,.72,.06));
       result+=ice*.04*exp(-4.*dot(p.xy-light.xy,p.xy-light.xy));
       float gloss=p.x-.68*p.y-sweep;
-      result+=ice*(.12*band(gloss,0.,.18)+.043*band(gloss,.24,.056))*(1.-edge);
+      result+=ice*(.23*band(gloss,0.,.18)+.085*band(gloss,.24,.056))*(1.-edge);
       result*=.94+.06*mat.x;
       // Lift only deep reflections, leaving the bright glass edges intact.
       float shadow=1.-smoothstep(.05,.41,result.g);
       result+=vec3(.046,.135,.295)*shadow;
+      // Two studio strips reflected across the face and the polished bevel.
+      float strip=p.y-.42*p.x+.13*sin(3.*p.x)+wave+.22*(r.y-r.x);
+      float key=band(strip,.47,.17);
+      float fill=band(strip,-.78,.14);
+      float face=1.-smoothstep(.0,.8,edge);
+      result+=face*(sky*(.24*key+.19*fill)+ice*(.17*band(strip,.53,.046)+.1*band(strip,-.72,.031)));
+      float rim=band(edge,.52,.19)+.55*band(edge,.91,.105);
+      result+=ice*rim*(.09+.22*env+.23*(key+fill));
+      result+=sky*.22*fresnel*env;
       gl_FragColor=vec4(result,1.);
     }`);
   gl.linkProgram(program);
