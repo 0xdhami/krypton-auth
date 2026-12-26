@@ -5,7 +5,6 @@ import { ThemeToggle, SectionTabs } from '../../components/Navigation'
 import { Brand } from '../../components/Brand'
 import { statusOf } from '../../model'
 import { Plus, RotateCcw, Upload } from '../../icons'
-import { sdkExamples, sdkExtensions } from './sdk-examples'
 
 const date = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 const money = value => new Intl.NumberFormat().format(value)
@@ -486,35 +485,6 @@ export function PlatformPage({ page, data, mutate, busy, role, grants, workspace
     {oneTime && <Card className="panel platform-form"><h3>Copy the issued credential</h3><textarea className="control mono" rows={3} readOnly aria-label="Issued credential" value={oneTime} onFocus={event => event.target.select()} /><div><Action onClick={() => setOneTime('')}>Done</Action></div></Card>}
     {body || <Card className="panel empty">Your role does not have access to this page.</Card>}
   </div>
-}
-
-export function SdkExamples({ applications, copy, workspace }) {
-  const [language, setLanguage] = useState('Node.js')
-  const [app, setApp] = useState('')
-  const appId = applications.find(item => item.id === app)?.id || applications[0]?.id || 'APP_ID'
-  const endpoint = location.origin + programPath(workspace, '/v1/')
-  const examples = sdkExamples(endpoint, appId)
-  const source = examples[language]()
-  function download() {
-    const url = URL.createObjectURL(new Blob([source], { type: 'text/plain' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = (language === 'Java' ? 'LicenseClient' : 'license-client') + '.' + sdkExtensions[language]
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-  }
-  return <Card className="panel platform-form">
-    <h3>Program integration examples</h3>
-    <p className="muted">Run on a trusted server. Supply your license key, a stable installation ID, and the app version as <code>LICENSE_KEY</code>, <code>DEVICE_ID</code>, and <code>APP_VERSION</code>. Set <code>APP_SECRET</code> if your app requires it. The Kotlin example takes these values as arguments.</p>
-    <p className="muted">The runnable examples sign in, check once, and end the session. In your app, repeat heartbeat every 30 seconds while licensed access is active, stop access on failure, and end the session on exit.</p>
-    {workspace === 'sample' && <p className="muted">Sandbox examples use a separate API path. Set APP_SECRET to the secret generated in Sandbox App settings.</p>}
-    <div className="platform-fields">
-      <Field spec={field('language', 'Language', 'select', { choices: options(Object.keys(examples)), onChange: event => setLanguage(event.target.value) })} row={{ language }} />
-      <Field spec={field('app', 'Application', 'select', { choices: (applications.length ? applications : [{ id: 'APP_ID', name: 'Application ID placeholder' }]).map(item => [item.id, item.name]), onChange: event => setApp(event.target.value) })} row={{ app: appId }} />
-    </div>
-    <pre tabIndex={0} className="code-block">{source}</pre>
-    <div className="actions"><Action onClick={() => copy(source)}>Copy example</Action><Action onClick={download}>Download</Action></div>
-  </Card>
 }
 
 async function portalRequest(kind, operation, payload, signal) {

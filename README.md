@@ -122,21 +122,19 @@ The Program API and SDK pages show the correct URLs for the selected
 workspace, including the workspace ID for registered accounts. Live and
 Sandbox license data and session tokens are separate.
 
-### SDK workflow comparison
+### SDKs
 
-| Feature | PWF Auth | Krypton Auth |
-| --- | --- | --- |
-| Distribution | Official packages for .NET, Python, and Node.js, plus a C++ release and downloadable generated clients. | Copyable and downloadable REST examples in 12 choices, including separate Kotlin/Android, Lua, and cURL examples. |
-| Sign-in | Packaged clients support license keys and customer accounts. | The API supports both. SDK examples use license keys for the shortest flow. |
-| Device binding | Packaged SDKs handle machine identification. | The app supplies a stable installation ID. The examples collect no hardware details. |
-| Heartbeat | Packaged SDKs can schedule checks and notify the app when access ends. | The runnable examples check once. The integrating app schedules checks every 30 seconds and stops access on failure. |
-| Session end | The SDK exposes logout. | The examples call `end` with the session token. |
-| Transport and credential handling | HTTPS with an application-level protocol and signed responses. | HTTPS with JSON and bearer credentials. Keep any app secret on a trusted server. |
-| Content and updates | SDKs expose additional API features. | Use the Program API for content, releases, and protected files when needed. |
+Download the dependency-free Node.js or Python client in **Integrations → SDKs**.
+Each client signs in with the workspace-specific URL and checks the license every
+30 seconds. A denied request, network error, timeout or malformed reply revokes
+local access. Node.js exposes an `AbortSignal`. Python sets `session.active` to
+false and calls your revocation handler on the heartbeat thread. Wire the signal
+or handler into your app's shutdown or access controls.
 
-PWF Auth behavior is based on its [SDK catalog](https://pwfauth.com/sdks),
-[SDK generator guide](https://pwfauth.com/docs?p=sdk-generator), and
-[API reference](https://pwfauth.com/docs/api-reference).
+Use `session.close()` to stop checking and end an active session. Python also
+supports a context manager. Supply your own stable installation ID and keep
+`APP_SECRET` on the trusted server. The clients only send licensing requests.
+Other languages can use the REST examples under the same page.
 
 ### Integrations
 

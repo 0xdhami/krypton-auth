@@ -11,7 +11,8 @@ import { Card } from './upstream/card'
 import { ThemeToggle, SectionTabs } from './components/Navigation'
 import { Brand } from './components/Brand'
 import { emptyWorkspace, statusOf, statuses } from './model'
-import { AnalyticsBreakdown, PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
+import { AnalyticsBreakdown, PlatformPage, Portal } from './features/platform/Platform'
+import { SdkSetup } from './features/platform/SdkSetup'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
 import { Analytics, Dashboard } from './features/dashboard/Dashboard'
 import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
@@ -30,7 +31,7 @@ const navigation = [
     ['Sales', ShoppingBag, [['resellers', 'Resellers'], ['stores', 'Stores']]],
   ]],
   ['Tools', [
-    ['Integrations', CodeXml, [['api', 'Program API'], ['sdk', 'SDK examples'], ['developer', 'Credentials'], ['webhooks', 'Webhooks'], ['bots', 'Bots']]],
+    ['Integrations', CodeXml, [['api', 'Program API'], ['sdk', 'SDKs'], ['developer', 'Credentials'], ['webhooks', 'Webhooks'], ['bots', 'Bots']]],
     ['Administration', ShieldCheck, [['team', 'Team access'], ['mcp', 'Assistant reviews']]],
   ]],
 ]
@@ -43,7 +44,7 @@ const stateDescriptions = {
   activity: 'Review license changes and device activations.',
   api: 'Integrate license activation and check-ins into your software.',
   analytics: 'Track activations, sign-ins, key issuance, and usage over time.',
-  sdk: 'Copy integration examples for program sign-in and check-ins.',
+  sdk: 'Download a client for automatic license checks or integrate directly with the Program API.',
 }
 const platformPages = new Set(['customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
 const restrictedPages = new Set(['resellers', 'stores', 'bots', 'developer', 'webhooks', 'team'])
@@ -844,7 +845,7 @@ function App() {
         {events.length > logLimit && <div className="pagination"><Button onClick={() => setLogLimit(logLimit + 25)}>Load more</Button></div>}
       </Card>}
       {loaded && page === 'api' && <Integration key={workspace} applications={data.applications} workspace={workspace} sites={!passwordLogin && !tenantId} copy={copy} />}
-      {loaded && page === 'sdk' && <SdkExamples key={workspace} applications={data.applications} workspace={workspace} copy={copy} />}
+      {loaded && page === 'sdk' && <SdkSetup key={workspace} applications={data.applications} workspace={workspace} copy={copy} />}
       {loaded && platformPages.has(page) && <PlatformPage key={page + workspace} page={page} data={data} mutate={mutate} busy={busy} role={role} grants={grants} workspace={workspace} reload={() => setReload(reload + 1)} />}
       {loaded && <footer><span>Frontend design and development by <a href="https://github.com/QuantumNous/new-api" target="_blank" rel="noreferrer">New API contributors.</a></span><div className="actions"><a href={portalPath('customer')}>Customer portal</a><a href={portalPath('reseller')}>Reseller portal</a><button onClick={() => open({ kind: 'about' })}>About &amp; source</button></div></footer>}
     </main>

@@ -141,7 +141,7 @@ function IntegrationPreview() {
 }
 
 const questions = [
-  ['How do I add licensing to an existing app?', 'Create an application in your workspace. Use the Program API or SDK examples under Integrations to activate a device and check access.'],
+  ['How do I add licensing to an existing app?', 'Create an application in your workspace. Use the Program API or SDKs under Integrations to activate a device and check access.'],
   ['When does a timed license start?', 'The first successful device activation starts the timer. You can generate keys in advance without using up the license period.'],
   ['Can I try a license before giving it to a customer?', 'Yes. Use the Sandbox workspace to test a key and simulate an activation. Live licenses stay separate.'],
   ['What happens when a customer gets a new computer?', 'Review the device reset request in Licenses. Approving it frees a slot so the customer can activate the new computer.'],
