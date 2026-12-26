@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { Activity, AnalyticsBars, History, KeyRound, Laptop, RotateCcw, ShieldCheck } from '../../icons'
+import { Activity, AnalyticsBars, KeyRound, RotateCcw, ShieldCheck } from '../../icons'
 import { Card } from '../../upstream/card'
 import { dashboardData, dashboardRanges, metricIds } from './dashboard-model'
 import './dashboard.css'
@@ -11,10 +11,9 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-d
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
 const display = count => numbers.format(count)
 const metricLabels = {
-  active: 'Active licenses', online: 'Online sessions', signins: 'Program sign-ins',
-  issued: 'Keys issued', expiring: 'Expiring licenses', resets: 'Pending device resets',
+  signins: 'Program sign-ins', issued: 'Keys issued', resets: 'Device reset requests',
 }
-const metricIcons = { active: ShieldCheck, online: Laptop, signins: Activity, issued: KeyRound, expiring: History, resets: RotateCcw }
+const metricIcons = { signins: Activity, issued: KeyRound, resets: RotateCcw }
 
 function timeAgo(time, now) {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000))
@@ -28,11 +27,10 @@ function dateTime(time, now) {
   return <time dateTime={new Date(time).toISOString()} title={fullDate.format(time)}>{timeAgo(time, now)}</time>
 }
 
-function useDashboardPreference(key, fallback, validate) {
+function useDashboardPreference(key, fallback, restore) {
   const [value, setValue] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(key))
-      return validate(saved) ? saved : fallback
+      return restore(JSON.parse(localStorage.getItem(key)))
     } catch { return fallback }
   })
   useEffect(() => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }, [key, value])
@@ -47,26 +45,17 @@ function MiniTrend({ points, name }) {
   </div>
 }
 
-function DashboardCard({ id, metric, lastSignIn, now, days, navigate, expanded, controls }) {
+function ReportingMetric({ id, metric, days, navigate }) {
   const Icon = metricIcons[id]
-  const delta = metric.count - metric.previous
-  const trendLabels = {
-    active: 'Device activations', signins: 'Daily program sign-ins', issued: 'Daily key issuance',
-    expiring: 'Scheduled expirations', resets: 'Device reset requests',
-  }
-  const detail = {
-    active: display(metric.periodCount || 0) + ' device activations in ' + days + ' days',
-    online: lastSignIn ? 'Last sign-in ' + timeAgo(lastSignIn, now).toLowerCase() : 'No program sign-ins yet',
-    signins: delta === 0 ? 'Same as previous period' : (delta > 0 ? '+' : '−') + display(Math.abs(delta)) + ' vs previous period',
-    issued: delta === 0 ? 'Same as previous period' : (delta > 0 ? '+' : '−') + display(Math.abs(delta)) + ' vs previous period',
-    expiring: 'Due in the next ' + days + ' calendar days',
-    resets: display(metric.periodCount || 0) + ' requests in ' + days + ' days',
-  }[id]
+  const count = id === 'resets' ? metric.periodCount : metric.count
+  const delta = count - metric.previous
+  const detail = id === 'resets' ? 'Requests in ' + days + ' days'
+    : delta === 0 ? 'Same as previous period' : (delta > 0 ? '+' : '−') + display(Math.abs(delta)) + ' vs previous period'
   return <Card className="panel dashboard-metric">
-    <div className="dashboard-metric-top"><button type="button" className="dashboard-metric-link" aria-expanded={expanded} aria-controls={controls} onClick={navigate}>
-      <span>{metricLabels[id]}</span><strong>{display(metric.count)}</strong>
+    <div className="dashboard-metric-top"><button type="button" className="dashboard-metric-link" onClick={navigate}>
+      <span>{metricLabels[id]}</span><strong>{display(count)}</strong>
     </button><span className="metric-icon"><Icon size={17} /></span></div>
-    <div className="dashboard-metric-foot"><span>{detail}</span>{metric.trend && <MiniTrend points={metric.trend} name={trendLabels[id]} />}</div>
+    <div className="dashboard-metric-foot"><span>{detail}</span><MiniTrend points={metric.trend} name={metricLabels[id]} /></div>
   </Card>
 }
 
@@ -88,9 +77,8 @@ function DashboardAlerts({ flagged, waiting, open, go, appName }) {
   </section>
 }
 
-function DashboardWorkload({ stats, appName, open, go, days, now }) {
-  return <div className="dashboard-workload">
-    <Card className="panel">
+function OnlineSessions({ stats, appName, open, go, now }) {
+  return <Card className="panel">
       <div className="panel-heading"><div><h2>Online now</h2><p>{display(stats.live.length)} active program sessions</p></div>
         <button type="button" className="btn btn-outline" onClick={() => go('sessions')}>View sessions</button>
       </div>
@@ -103,10 +91,11 @@ function DashboardWorkload({ stats, appName, open, go, days, now }) {
         <p>No active program sessions.</p>{stats.lastSignIn > 0 && <small>Last sign-in {dateTime(stats.lastSignIn, now)}</small>}
       </div>}
     </Card>
-    <Card className="panel">
-      <div className="panel-heading"><div><h2>Most-used licenses</h2><p>Recorded sign-ins in the last {days} days</p></div>
-        <button type="button" className="btn btn-outline" onClick={() => go('analytics')}>View analytics</button>
-      </div>
+}
+
+function MostUsedLicenses({ stats, appName, open, days, now }) {
+  return <Card className="panel">
+      <div className="panel-heading"><div><h2>Most-used licenses</h2><p>Recorded sign-ins in the last {days} days</p></div></div>
       {stats.mostUsed.length ? <ol className="dashboard-rows">{stats.mostUsed.map(({ license, count, last }, index) => <li key={license.id}>
         <span className="dashboard-rank" aria-hidden="true">{index + 1}</span>
         <div><button type="button" className="dashboard-key" onClick={() => open(license.id)}>{appName(license.appId)} · {license.id.slice(0, 8)}</button>
@@ -114,38 +103,26 @@ function DashboardWorkload({ stats, appName, open, go, days, now }) {
         <span className="dashboard-row-count">{display(count)}<span className="sr-only"> sign-ins</span></span>
       </li>)}</ol> : <p className="dashboard-empty">No program sign-ins in this period.</p>}
     </Card>
-  </div>
 }
 
-export function Dashboard({ data, go, filter, open, preferenceKey, refreshStatus, setup, inventory, recentLicenses, renderActivations, renderActivity }) {
-  const [days, setDays] = useDashboardPreference(preferenceKey + '-range', 14, value => dashboardRanges.includes(value))
-  const [visible, setVisible] = useDashboardPreference(preferenceKey + '-cards', metricIds, value => Array.isArray(value) &&
-    value.length > 0 && new Set(value).size === value.length && value.every(id => metricIds.includes(id)))
-  const [importantOnly, setImportantOnly] = useState(false)
-  const [showExpiring, setShowExpiring] = useState(false)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 10_000)
-    return () => clearInterval(timer)
-  }, [])
+const nameFor = (data, id) => data.applications.find(app => app.id === id)?.name || 'Application'
+
+export function Analytics({ data, go, filter, open, preferenceKey, refreshStatus, renderActivations, renderBreakdown }) {
+  const [days, setDays] = useDashboardPreference(preferenceKey + '-range', 14, value => dashboardRanges.includes(value) ? value : 14)
+  const [visible, setVisible] = useDashboardPreference(preferenceKey + '-cards', metricIds, value => {
+    const selected = Array.isArray(value) ? metricIds.filter(id => value.includes(id)) : []
+    return selected.length ? selected : metricIds
+  })
   const settingsId = useId()
-  const expiringId = useId()
-  const stats = useMemo(() => dashboardData(data, days, now), [data, days, now])
-  const appName = id => data.applications.find(app => app.id === id)?.name || 'Application'
-  const routes = {
-    active: () => filter('Active'), online: () => go('sessions'), signins: () => go('analytics'),
-    issued: () => filter('All statuses'), expiring: () => setShowExpiring(value => !value), resets: () => go('resets'),
-  }
-  const activity = (importantOnly ? stats.activity.filter(event => event.important) : stats.activity).slice(0, 8)
-  return <div className="page-content operations-dashboard">
-    {setup}
-    <DashboardAlerts flagged={stats.flagged} waiting={stats.waiting} open={open} go={go} appName={appName} />
-    {inventory}
+  const now = Date.now()
+  const stats = dashboardData(data, days, now)
+  const routes = { signins: () => go('sessions'), issued: () => filter('All statuses'), resets: () => go('resets') }
+  return <div className="page-content licensing-analytics">
     <div className="dashboard-toolbar">
       <div className="dashboard-meta"><AnalyticsBars size={18} /><span>{refreshStatus.error ? 'Refresh unavailable. Showing last loaded data.' :
         refreshStatus.updatedAt ? 'Updated ' + clock.format(refreshStatus.updatedAt) : 'Workspace metrics'}</span></div>
       <div className="actions">
-        <div className="range-select" role="group" aria-label="Dashboard date range">{dashboardRanges.map(option =>
+        <div className="range-select" role="group" aria-label="Analytics date range">{dashboardRanges.map(option =>
           <button type="button" aria-label={'Last ' + option + ' days'} aria-pressed={days === option} key={option} onClick={() => setDays(option)}>{option}d</button>)}</div>
         <details className="dashboard-settings"><summary className="btn btn-outline" aria-controls={settingsId}>Customize metrics</summary>
           <div className="dashboard-settings-panel" id={settingsId}>
@@ -159,20 +136,41 @@ export function Dashboard({ data, go, filter, open, preferenceKey, refreshStatus
     </div>
     {renderActivations(stats.metrics.active.trend)}
     <div className="dashboard-metrics">{metricIds.filter(id => visible.includes(id)).map(id =>
-      <DashboardCard key={id} id={id} metric={stats.metrics[id]} lastSignIn={stats.lastSignIn} now={now} days={days} navigate={routes[id]}
-        expanded={id === 'expiring' ? showExpiring : undefined} controls={id === 'expiring' && showExpiring ? expiringId : undefined} />)}</div>
-    {visible.includes('expiring') && showExpiring && <Card className="panel" id={expiringId}>
-      <div className="panel-heading"><div><h2>Upcoming expirations</h2><p>Active licenses ending in the next {days} calendar days</p></div>
-        <button type="button" className="btn btn-outline" onClick={() => setShowExpiring(false)}>Hide expirations</button>
-      </div>
-      {stats.expiring.length ? <ul className="dashboard-rows dashboard-expirations">{stats.expiring.slice(0, 10).map(license => <li key={license.id}>
-        <button type="button" className="dashboard-key" onClick={() => open(license.id)}>{appName(license.appId)} · {license.id.slice(0, 8)}</button>
-        <time dateTime={new Date(license.expiresAt).toISOString()}>{fullDate.format(license.expiresAt)}</time>
-      </li>)}</ul> : <p className="dashboard-empty">No active licenses expire in this window.</p>}
-      {stats.expiring.length > 10 && <p className="dashboard-empty">Showing the 10 soonest expirations.</p>}
-    </Card>}
+      <ReportingMetric key={id} id={id} metric={stats.metrics[id]} days={days} navigate={routes[id]} />)}</div>
+    <MostUsedLicenses stats={stats} appName={id => nameFor(data, id)} open={open} days={days} now={now} />
+    {renderBreakdown(stats.periodStart, now)}
+  </div>
+}
+
+const expirationDays = 14
+
+export function Dashboard({ data, go, open, refreshStatus, setup, inventory, recentLicenses, renderActivity }) {
+  const [importantOnly, setImportantOnly] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10_000)
+    return () => clearInterval(timer)
+  }, [])
+  const stats = useMemo(() => dashboardData(data, expirationDays, now), [data, now])
+  const appName = id => nameFor(data, id)
+  const activity = (importantOnly ? stats.activity.filter(event => event.important) : stats.activity).slice(0, 8)
+  return <div className="page-content operations-dashboard">
+    {setup}
+    {refreshStatus.error && <p role="status" className="dashboard-meta">Refresh unavailable. Showing last loaded data.</p>}
+    <DashboardAlerts flagged={stats.flagged} waiting={stats.waiting} open={open} go={go} appName={appName} />
+    {inventory}
+    <div className="dashboard-workload">
+      <OnlineSessions stats={stats} appName={appName} open={open} go={go} now={now} />
+      <Card className="panel">
+        <div className="panel-heading"><div><h2>Upcoming expirations</h2><p>Active licenses ending in the next {expirationDays} calendar days</p></div></div>
+        {stats.expiring.length ? <ul className="dashboard-rows dashboard-expirations">{stats.expiring.slice(0, 5).map(license => <li key={license.id}>
+          <button type="button" className="dashboard-key" onClick={() => open(license.id)}>{appName(license.appId)} · {license.id.slice(0, 8)}</button>
+          <time dateTime={new Date(license.expiresAt).toISOString()}>{fullDate.format(license.expiresAt)}</time>
+        </li>)}</ul> : <p className="dashboard-empty">No active licenses expire in this window.</p>}
+        {stats.expiring.length > 5 && <p className="dashboard-empty">Showing the 5 soonest of {display(stats.expiring.length)} expirations.</p>}
+      </Card>
+    </div>
     {recentLicenses}
-    <DashboardWorkload stats={stats} appName={appName} open={open} go={go} days={days} now={now} />
     <Card className="panel dashboard-activity">
       <div className="panel-heading"><div><h2>Workspace activity</h2><p>Recent events from retained records</p></div>
         <div className="actions">

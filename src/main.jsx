@@ -9,9 +9,9 @@ import {
 import { Card } from './upstream/card'
 import { Brand } from './components/Brand'
 import { DAY, emptyWorkspace, statusOf, statuses } from './model'
-import { PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
+import { AnalyticsBreakdown, PlatformPage, Portal, SdkExamples } from './features/platform/Platform'
 import { EntryLayout, Landing, WorkspaceSignIn } from './features/entry'
-import { Dashboard } from './features/dashboard/Dashboard'
+import { Analytics, Dashboard } from './features/dashboard/Dashboard'
 import { apiPath, portalPath, programPath, tenantId } from './lib/routes'
 import './style.css'
 
@@ -23,13 +23,13 @@ const navigation = [
 ]
 const pages = Object.fromEntries(navigation.flatMap(([, items]) => items.map(item => [item[0], item[1]])))
 const stateDescriptions = {
-  dashboard: 'Set up applications, manage licenses, and track workspace activity.',
+  dashboard: 'Set up applications, manage licenses, and review workspace activity.',
   licenses: 'Issue, import, and manage software license keys.',
   applications: 'Configure the software products you issue licenses for.',
   devices: 'View devices bound to a license and manage access.',
   activity: 'Review license changes and device activations.',
   api: 'Integrate license activation and check-ins into your software.',
-  analytics: 'Review sign-ins, devices, key issuance and refusals.',
+  analytics: 'Track activations, sign-ins, key issuance, and usage over time.',
   customers: 'Manage customer sign-in and license redemption.',
   resellers: 'Manage partner balances, prices and purchases.',
   stores: 'Map signed orders to license plans and review delivery.',
@@ -48,7 +48,7 @@ const stateDescriptions = {
   mcp: 'Connect assistant tools and approve requested changes.',
   team: 'Grant operators access to specific applications.',
 }
-const platformPages = new Set(['analytics', 'customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
+const platformPages = new Set(['customers', 'resellers', 'stores', 'bots', 'support', 'settings', 'sessions', 'resets', 'rules', 'releases', 'files', 'content', 'developer', 'webhooks', 'mcp', 'team'])
 const restrictedPages = new Set(['resellers', 'stores', 'bots', 'developer', 'webhooks', 'team'])
 const fmt = new Intl.NumberFormat()
 const bulkLimit = 50
@@ -170,7 +170,8 @@ function ActivationChart({ points }) {
         <div className="bars" style={{ '--columns': days }}>
           {points.map(({ day: timestamp, count }, index) => {
             const label = days === 7 ? weekday.format(timestamp) : shortDate.format(timestamp)
-            const show = index % (days === 30 ? 5 : days === 14 ? 3 : 1) === 0 || index === days - 1
+            const interval = days === 7 ? 1 : Math.ceil(days / 5)
+            const show = index === days - 1 || (index % interval === 0 && index <= days - 1 - interval / 2)
             return <div className="bar-slot" key={timestamp}>
               <div className={'bar ' + (index === days - 1 ? 'today' : '')} title={shortDate.format(timestamp) + ' · ' + count + ' activations'} style={{ height: count / scale * 100 + '%' }} />
               {show && <span className="bar-caption">{label}</span>}
@@ -183,10 +184,11 @@ function ActivationChart({ points }) {
 }
 
 function WorkspaceInventory({ data, go, filter }) {
-  const boundDevices = data.licenses.filter(license => statusOf(license) === 'Active')
-    .reduce((total, license) => total + license.devices.length, 0)
+  const active = data.licenses.filter(license => statusOf(license) === 'Active')
+  const boundDevices = active.reduce((total, license) => total + license.devices.length, 0)
   const items = [
     ['Total licenses', data.licenses.length, LicenseTicket, () => filter('All statuses')],
+    ['Active licenses', active.length, ShieldCheck, () => filter('Active')],
     ['Applications', data.applications.length, AppStack, () => go('applications')],
     ['Bound devices', boundDevices, DeviceChip, () => go('devices')],
   ]
@@ -252,16 +254,16 @@ function SetupGuide({ data, go, issue, canIssue, copy, workspace }) {
 }
 
 function LoadingView({ page }) {
-  const dashboard = page === 'dashboard'
+  const reporting = page === 'analytics'
   return <div className="page-content" aria-busy="true" role="status">
     <span className="sr-only">Loading workspace</span>
-    {dashboard && <div className="dashboard-metrics" aria-hidden="true">
-      {Array.from({ length: 6 }, (_, index) =>
+    {reporting && <div className="dashboard-metrics" aria-hidden="true">
+      {Array.from({ length: 3 }, (_, index) =>
         <div className="metric-button" key={index}><span className="skeleton" /><span className="skeleton figure" /><span className="skeleton subline" /></div>)}
     </div>}
-    <Card className={'panel loading-panel' + (dashboard ? ' loading-chart' : '')} aria-hidden="true">
+    <Card className={'panel loading-panel' + (reporting ? ' loading-chart' : '')} aria-hidden="true">
       <span className="skeleton" />
-      {dashboard && <span className="skeleton figure" />}
+      {reporting && <span className="skeleton figure" />}
       <span className="skeleton area" />
     </Card>
   </div>
@@ -535,7 +537,7 @@ function App() {
     return () => abort.abort()
   }, [workspace, reload, workspacePreference])
   useEffect(() => {
-    if (page !== 'dashboard' || !loaded || busy || modal) return
+    if (!['dashboard', 'analytics'].includes(page) || !loaded || busy || modal) return
     const abort = new AbortController()
     let pending = false
     const refresh = async () => {
@@ -764,7 +766,8 @@ function App() {
     <main className="content-inset" id="console-content" ref={contentRef} tabIndex={-1}>
       <div className="page-heading"><div><h1>{pages[page]}</h1><p>{stateDescriptions[page]}</p></div>
         <div className="page-actions" aria-busy={!loaded}>
-          {page === 'dashboard' && <Button disabled={!loaded || busy || !!modal} onClick={() => dashboardRefresh.current?.()} icon={RotateCcw}>Refresh dashboard</Button>}
+          {page === 'dashboard' && <Button onClick={() => go('analytics')} icon={AnalyticsBars}>View analytics</Button>}
+          {['dashboard', 'analytics'].includes(page) && <Button disabled={!loaded || busy || !!modal} onClick={() => dashboardRefresh.current?.()} icon={RotateCcw}>Refresh</Button>}
           {page === 'dashboard' && canIssue && <Button disabled={!loaded} variant="primary" icon={KeyRound} onClick={() => issue()}>Generate license</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} onClick={() => issue(true)} icon={Upload}>Import</Button>}
           {page === 'licenses' && canIssue && <Button disabled={!loaded} variant="primary" icon={Plus} onClick={() => issue()}>Generate license</Button>}
@@ -772,13 +775,15 @@ function App() {
         </div>
       </div>
       {!loaded && !loadError && <LoadingView page={page} />}
-      {loaded && page === 'dashboard' && <Dashboard key={workspace} data={data} go={go} filter={filterLicenses} open={openLicense}
-        preferenceKey={'lc-dashboard-' + (tenantId || 'owner') + '-' + workspace} refreshStatus={dashboardSync}
+      {loaded && page === 'dashboard' && <Dashboard key={workspace} data={data} go={go} open={openLicense} refreshStatus={dashboardSync}
         setup={<SetupGuide data={data} go={go} issue={issue} canIssue={canIssue} copy={copy} workspace={workspace} />}
         inventory={<WorkspaceInventory data={data} go={go} filter={filterLicenses} />}
         recentLicenses={<RecentLicenses data={data} open={openLicense} filter={filterLicenses} />}
-        renderActivations={points => <ActivationChart points={points} />}
         renderActivity={events => <ActivityList events={events} data={data} />} />}
+      {loaded && page === 'analytics' && <Analytics key={workspace} data={data} go={go} filter={filterLicenses} open={openLicense}
+        preferenceKey={'lc-dashboard-' + (tenantId || 'owner') + '-' + workspace} refreshStatus={dashboardSync}
+        renderActivations={points => <ActivationChart points={points} />}
+        renderBreakdown={(since, now) => <AnalyticsBreakdown data={data} since={since} now={now} />} />}
       {loaded && page === 'licenses' && <Card className="panel">
         <div className="filters">
           <label className="search-field"><Search size={19} /><input ref={searchRef} aria-label="Search licenses" placeholder="Search license keys…" value={query} onChange={event => setQuery(event.target.value)} /></label>

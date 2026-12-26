@@ -396,7 +396,6 @@ input[type="checkbox"] { accent-color: var(--primary-bg); }
   .search-field input, .field .control, .inline-form input { font-size: 1rem; }
   .filters { padding: .75rem; }
   .filters > .btn:last-child { margin-inline-start: 0; }
-  .bars[style*="--columns: 30"] .bar-slot:nth-child(even):not(:last-child) .bar-caption { display: none; }
 }
 @media (max-width: 27rem) {
   .application-grid { grid-template-columns: minmax(0, 1fr); }

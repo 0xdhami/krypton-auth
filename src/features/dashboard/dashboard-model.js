@@ -1,7 +1,7 @@
 import { DAY, statusOf } from '../../model.js'
 
-export const dashboardRanges = [7, 14, 30]
-export const metricIds = ['active', 'online', 'signins', 'issued', 'expiring', 'resets']
+export const dashboardRanges = [7, 14, 30, 90]
+export const metricIds = ['signins', 'issued', 'resets']
 
 function midnight(time, offset = 0) {
   const day = new Date(time)
@@ -88,6 +88,6 @@ export function dashboardData(data, days, now = Date.now()) {
     },
     live, lastSignIn, flagged, activity, waiting, expiring: expiring.sort((a, b) => a.expiresAt - b.expiresAt),
     mostUsed: [...used.values()].sort((a, b) => b.count - a.count || b.last - a.last || a.license.id.localeCompare(b.license.id)).slice(0, 5),
-    hasProgramSignIn: sessions.length > 0,
+    periodStart: since,
   }
 }

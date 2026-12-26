@@ -2,7 +2,7 @@ import { apiPath, portalPath, programPath } from '../../lib/routes'
 import { useState, useEffect } from 'react'
 import { Card } from '../../upstream/card'
 import { Brand } from '../../components/Brand'
-import { DAY, statusOf } from '../../model'
+import { statusOf } from '../../model'
 import { Plus, RotateCcw, Upload } from '../../icons'
 import { extraSdkExamples, sdkExtensions } from './sdk-examples'
 
@@ -152,10 +152,50 @@ function stateLabel(data, session) {
 const badge = value => <span className={'status ' + (['Live', 'Enabled', 'Approved', 'Published'].includes(value) ? 'active' : value === 'Waiting' || value === 'Disconnected' ? 'expired' : '')}>{value}</span>
 const enabled = row => badge(row.enabled ? 'Enabled' : 'Disabled')
 
+export function AnalyticsBreakdown({ data, since, now }) {
+  const platform = data.platform || {}
+  const inPeriod = timestamp => timestamp >= since && timestamp <= now
+  const sessions = (platform.sessions || []).filter(row => inPeriod(row.createdAt))
+  const refusals = (platform.refusals || []).filter(row => inPeriod(row.time))
+  const customerCount = (platform.customers || []).filter(row => inPeriod(row.createdAt)).length
+  const split = labels => Object.entries(labels.reduce((counts, label) => {
+    counts[label] = (counts[label] || 0) + 1
+    return counts
+  }, Object.create(null))).sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ id: label, label, count }))
+  const locations = new Map()
+  for (const session of sessions) {
+    const key = locations.get(session.licenseId) || { countries: new Set(), addresses: new Set() }
+    if (session.country && !['XX', 'T1'].includes(session.country)) key.countries.add(session.country)
+    if (session.ip) key.addresses.add(session.ip)
+    locations.set(session.licenseId, key)
+  }
+  const applications = new Map(data.applications.map(app => [app.id, app.name]))
+  const sharing = data.licenses.flatMap(key => {
+    const location = locations.get(key.id)
+    if (!location || (location.countries.size < 3 && location.addresses.size < 5)) return []
+    return [{ id: key.id, app: applications.get(key.appId), supportId: key.id.slice(0, 8),
+      countries: location.countries.size, addresses: location.addresses.size }]
+  })
+  const tables = [
+    ['Sign-ins by country', 'Country is taken from hosting request metadata when available.', split(sessions.map(row => row.country || 'Unknown')), [['Country', 'label'], ['Sign-ins', 'count']]],
+    ['Refusals by reason', refusals.length + ' refusals in this period', split(refusals.map(row => row.reason)), [['Reason', 'label'], ['Refusals', 'count']]],
+    ['Sharing review', 'Keys seen in three countries or five network addresses during this period.', sharing, [['Support ID', 'supportId'], ['Application', 'app'], ['Countries', 'countries'], ['Addresses', 'addresses']]],
+  ]
+  return <>
+    <Card className="panel analytics-totals">
+      {[['Distinct devices', new Set(sessions.map(item => item.deviceId)).size], ['New accounts', customerCount]].map(([label, value]) =>
+        <div className="metric-button" key={label}><p>{label}</p><strong>{money(value)}</strong></div>)}
+    </Card>
+    {tables.map(([title, detail, rows, columns]) => <Card className="panel" key={title}>
+      <div className="panel-heading"><div><h2>{title}</h2><p>{detail}</p></div></div>
+      <Table rows={rows} columns={columns} />
+    </Card>)}
+  </>
+}
+
 export function PlatformPage({ page, data, mutate, busy, role, grants, workspace, reload }) {
   const [editing, setEditing] = useState(undefined)
   const [panel, setPanel] = useState('')
-  const [range, setRange] = useState(7)
   const [appId, setAppId] = useState('')
   const [thread, setThread] = useState('')
   const [filter, setFilter] = useState('All')
@@ -254,25 +294,6 @@ export function PlatformPage({ page, data, mutate, busy, role, grants, workspace
         ['Manage', row => canEnd && row.state === 'Live' && menu('End session', () => save('session-end', { id: row.id }))],
       ]} empty="Sessions appear when your software signs in through the program API." />
     </Card>
-  } else if (page === 'analytics') {
-    const cutoff = Date.now() - range * DAY
-    const sessions = (p.sessions || []).filter(row => row.createdAt > cutoff)
-    const refusals = (p.refusals || []).filter(row => row.time > cutoff)
-    const keys = data.licenses.filter(item => item.createdAt > cutoff)
-    const customerCount = (p.customers || []).filter(item => item.createdAt > cutoff).length
-    const split = list => Object.entries(list.reduce((out, label) => { out[label] = (out[label] || 0) + 1; return out }, Object.create(null)))
-      .sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ id: label, label, count }))
-    body = <div className="page-content">
-      <Card className="panel">{header('Licensing analytics', 'Counts reflect the records retained in this workspace.', <select className="control" aria-label="Analytics date range" value={range} onChange={event => setRange(Number(event.target.value))}><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>)}
-        <div className="metrics platform-metrics">{[['Sign-ins', sessions.length], ['Distinct devices', new Set(sessions.map(item => item.deviceId)).size], ['Keys issued', keys.length], ['New accounts', customerCount]].map(([label, value]) => <div className="metric-button" key={label}><p>{label}</p><strong>{money(value)}</strong></div>)}</div>
-      </Card>
-      {section('Sign-ins by country', 'Country is taken from the hosting request metadata when available.', split(sessions.map(row => row.country || 'Unknown')), [['Country', 'label'], ['Sign-ins', 'count']])}
-      {section('Refusals by reason', refusals.length + ' refusals in this period', split(refusals.map(row => row.reason)), [['Reason', 'label'], ['Refusals', 'count']])}
-      {section('Sharing review', 'Shows keys seen in three countries or five network addresses. Signals require review.', data.licenses.map(key => {
-        const matching = sessions.filter(session => session.licenseId === key.id)
-        return { id: key.id, appId: key.appId, supportId: key.id.slice(0, 8), countries: new Set(matching.map(item => item.country).filter(Boolean)).size, addresses: new Set(matching.map(item => item.ip).filter(Boolean)).size }
-      }).filter(item => item.countries >= 3 || item.addresses >= 5), [['Support ID', 'supportId'], ['Application', appName], ['Countries', 'countries'], ['Addresses', 'addresses']])}
-    </div>
   } else if (page === 'resets') {
     body = section('Device reset queue', 'Approve device moves or review self-service resets.', p.resets,
       [['Application', appName], ['Device', 'deviceId'], ['State', row => badge(row.status)], ['Requested', row => date(row.createdAt)],
