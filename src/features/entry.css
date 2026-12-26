@@ -31,19 +31,19 @@
 .preview-key { border-top: 1px solid var(--line); color: var(--muted-foreground); }
 .preview-key code { margin-right: auto; font-size: .875rem; color: var(--foreground); }
 .entry-footer { min-height: 5rem; border-top: 1px solid var(--line); }
-.entry-footer > a:last-child { color: var(--muted-foreground); font-size: .875rem; }
+.entry-footer > a:last-child { color: var(--muted-foreground); font-size: .9375rem; }
 .entry-auth { flex: 1; width: min(100% - 3rem, 29rem); display: grid; align-items: center; margin-inline: auto; padding-block: clamp(2.25rem, 9vw, 6rem); }
 .entry-card { display: grid; gap: .75rem; padding: clamp(1.25rem, 5vw, 2rem); background: var(--card); border: 1px solid var(--line); border-radius: .875rem; }
 .entry-card h1 { font-size: clamp(1.55rem, 4vw, 2rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.18; }
 .entry-card form { display: grid; gap: 1rem; margin-top: .5rem; }
 .entry-card form .btn { width: 100%; }
-.entry-card .entry-hint { color: var(--muted-foreground); font-size: .825rem; margin-top: -.55rem; }
-.entry-switch { font-size: .875rem; }
+.entry-card .entry-hint { color: var(--muted-foreground); font-size: .875rem; margin-top: -.5rem; }
+.entry-switch { font-size: .9375rem; }
 .entry-switch a { color: var(--foreground); text-decoration: underline; text-underline-offset: .2em; }
 @media (max-width: 52rem) {
   .entry-hero { grid-template-columns: 1fr; padding-block: 2.5rem; }
   .entry-hero h1 { font-size: clamp(2.25rem,8vw,3.5rem); }
-  .entry-lead { font-size: 1rem; margin-top: 1rem; }
+  .entry-lead { font-size: 1.0625rem; margin-top: 1rem; }
   .entry-actions { margin-top: 1.5rem; }
   .entry-features { gap: 1.25rem; }
   .entry-features p { max-width: 100%; }
