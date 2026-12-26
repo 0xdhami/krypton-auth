@@ -68,7 +68,7 @@ const initialKeys = [
 const stats = [
   ['Active keys', '1,284', '0,23 9,20 18,21 27,13 36,16 45,11 54,13 63,6 72,8 81,4 90,5 100,1'],
   ['Online now', '86', '0,17 9,12 18,17 27,8 36,13 45,9 54,16 63,10 72,14 81,6 90,11 100,4'],
-  ['Applications', '3'],
+  ['Applications', '3', '0,22 32,22 32,13 74,13 74,4 100,4'],
 ]
 
 function ConsoleDemo() {
@@ -81,8 +81,8 @@ function ConsoleDemo() {
     <div className="demo-title"><span><AppWindow size={16} /> Atlas Studio</span><span>Demo workspace</span></div>
     <div className="demo-shell">
       <nav aria-label="Demo navigation">{screens.map(([label, Icon]) =>
-        <button key={label} aria-pressed={page === label} onClick={event => { setPage(label); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }) }}>
-          <Icon size={16} />{label}
+        <button key={label} aria-pressed={page === label} onClick={() => setPage(label)}>
+          <Icon size={16} />{label === 'Applications' ? <><span className="demo-long">Applications</span><span className="demo-short">Apps</span></> : label}
         </button>)}</nav>
       <div className="demo-content" key={page}>
         <div className="demo-heading"><h2>{page}</h2>
@@ -90,12 +90,13 @@ function ConsoleDemo() {
         </div>
         {page === 'Overview' && <div className="demo-stats">{stats.map(([title, number, points]) =>
           <div key={title}>{title}<strong>{number}</strong>
-            {points && <svg viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
+            <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+              <polygon points={`0,30 ${points} 100,30`} fill="currentColor" fillOpacity=".1"/>
               <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
-            </svg>}
+            </svg>
           </div>)}</div>}
-        {page === 'Overview' && <button className="demo-recent" onClick={() => setPage('Licenses')}>Recent licenses <span aria-hidden="true">→</span></button>}
-        <table key={page} aria-label={page === 'Overview' ? 'Recent licenses' : page}>
+        {page === 'Overview' && <button className="demo-recent" onClick={() => setPage('Licenses')}>Recent licenses <span>View all →</span></button>}
+        <table aria-label={page === 'Overview' ? 'Recent licenses' : page}>
           <thead><tr>{columns.map(name => <th key={name}>{name}</th>)}</tr></thead>
           <tbody>{rows.map(row => <tr key={row.join('-')}>{row.map((text,i) =>
             <td key={i}>{columns[i] === 'Status' ? <span data-state={text}>{text}</span> : text}</td>)}</tr>)}</tbody>
@@ -166,7 +167,7 @@ export function Landing() {
       <section className="home-tour" id="tour">
         <div>
           <h2>Explore the workspace</h2>
-          <p>Generate a sample key, check which devices are online or browse recent releases. Everything here runs in your browser.</p>
+          <p>Try creating a license key, checking active sessions or browsing releases. The demo uses sample data and runs in your browser.</p>
         </div>
         <ConsoleDemo />
       </section>
