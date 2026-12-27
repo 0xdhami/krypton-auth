@@ -1,7 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { statusOf, statuses } from '../../model'
-import { ActivationPlot } from '../../components/ActivationPlot'
-import { ArrowUpRight, Activity, AnalyticsBars, KeyRound, RotateCcw, ShieldCheck } from '../../icons'
+import { Activity, AnalyticsBars, KeyRound, RotateCcw, ShieldCheck } from '../../icons'
 import { Card } from '../../upstream/card'
 import { dashboardData, dashboardRanges, metricIds } from './dashboard-model'
 import './dashboard.css'
@@ -146,51 +144,7 @@ export function Analytics({ data, go, filter, open, preferenceKey, refreshStatus
 
 const expirationDays = 14
 
-function ActivitySummary({ metrics }) {
-  const [series, setSeries] = useState('active')
-  const choices = [['active', 'Activations'], ['signins', 'Sign-ins'], ['issued', 'Keys issued']]
-  const points = metrics[series].trend
-  const total = points.reduce((sum, item) => sum + item.count, 0)
-  const name = choices.find(([key]) => key === series)[1]
-  return <Card className="panel summary-chart">
-    <div className="panel-heading">
-      <h2>Usage</h2>
-      <a className="text-action" href="#analytics">Analytics <ArrowUpRight size={15} /></a>
-    </div>
-    <div className="summary-controls">
-      <strong aria-live="polite">{display(total)}<span className="sr-only"> {name}</span></strong>
-      <span>Last {points.length} days</span>
-      <select className="control" aria-label="Usage metric" value={series} onChange={event => setSeries(event.target.value)}>
-        {choices.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-    </div>
-    <ActivationPlot key={series} points={points} labelText={name.toLowerCase()} />
-  </Card>
-}
-
-function LicenseMix({ licenses, filter, now }) {
-  const counts = statuses.map(name => [name, 0])
-  const totals = new Map(counts)
-  for (const license of licenses) {
-    const name = statusOf(license, now)
-    totals.set(name, totals.get(name) + 1)
-  }
-  const total = licenses.length
-  return <Card className="panel license-mix">
-    <div className="panel-heading"><h2>License status</h2></div>
-    {total ? <>
-      <div className="mix-bar" aria-hidden="true">{[...totals].map(([name, count]) => count > 0 &&
-        <span key={name} className={name.toLowerCase()} style={{ flex: count }} />)}</div>
-      <div className="mix-rows">{[...totals].map(([name, count]) =>
-        <button type="button" key={name} onClick={() => filter(name)}>
-          <i className={name.toLowerCase()} />{name}<strong>{display(count)}</strong>
-          <span>{Math.round(100 * count / total)}%</span>
-        </button>)}</div>
-    </> : <p className="dashboard-empty">License status appears after you issue a key.</p>}
-  </Card>
-}
-
-export function Dashboard({ data, filter, go, open, refreshStatus, setup, inventory, recentLicenses, renderActivity }) {
+export function Dashboard({ data, go, open, refreshStatus, setup, inventory, recentLicenses, renderActivity }) {
   const [importantOnly, setImportantOnly] = useState(false)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -199,17 +153,12 @@ export function Dashboard({ data, filter, go, open, refreshStatus, setup, invent
   }, [])
   const stats = useMemo(() => dashboardData(data, expirationDays, now), [data, now])
   const appName = id => nameFor(data, id)
-  const gettingStarted = !data.applications.length || !data.licenses.some(license => license.activatedAt)
   const activity = (importantOnly ? stats.activity.filter(event => event.important) : stats.activity).slice(0, 8)
   return <div className="page-content operations-dashboard">
     {refreshStatus.error && <p role="status" className="dashboard-meta">Refresh unavailable. Showing last loaded data.</p>}
     {inventory}
     <DashboardAlerts flagged={stats.flagged} waiting={stats.waiting} open={open} go={go} appName={appName} />
-    {gettingStarted && setup}
-    <div className="dashboard-summary">
-      <ActivitySummary metrics={stats.metrics} />
-      <LicenseMix licenses={data.licenses} filter={filter} now={now} />
-    </div>
+    {setup}
     <div className="dashboard-workload">
       <OnlineSessions stats={stats} appName={appName} open={open} go={go} now={now} />
       <Card className="panel">
@@ -221,7 +170,6 @@ export function Dashboard({ data, filter, go, open, refreshStatus, setup, invent
         {stats.expiring.length > 5 && <p className="dashboard-empty">Showing the 5 soonest of {display(stats.expiring.length)} expirations.</p>}
       </Card>
     </div>
-    {!gettingStarted && setup}
     {recentLicenses}
     <Card className="panel dashboard-activity">
       <div className="panel-heading"><div><h2>Workspace activity</h2><p>Latest license and device changes</p></div>

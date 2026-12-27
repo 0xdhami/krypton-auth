@@ -3,8 +3,8 @@
 [Open Krypton Auth](https://kryptonauth.vercel.app/)
 
 Krypton Auth is an adaptation of the New API web console at commit
-`4ad62ad84f00b8cefd7634b31d5367b698616291`. It retains the card components and
-inset console layout with a new responsive theme and replaces
+`4ad62ad84f00b8cefd7634b31d5367b698616291`. It reuses New API's theme and card
+components, follows the console's inset layout and overview, and replaces
 its gateway views with application, license, device, activity, and integration
 views. The application uses JavaScript, React, Vite, CSS, SQL, and a small
 set of TypeScript components inherited from New API.
@@ -14,9 +14,7 @@ Frontend design and development by New API contributors.
 See LICENSE and NOTICE for terms and attribution. This program is available
 under AGPLv3 and comes without warranty.
 
-The interface uses [Lucide icons](public/lucide-license.txt), [Figtree](public/figtree-license.txt),
-[Space Grotesk](public/space-grotesk-license.txt), [JetBrains Mono](public/jetbrains-mono-license.txt)
-and a locally served WOFF2 subset of Geist Sans.
+The UI uses Geist Sans, subset and converted to WOFF2 for local serving.
 Font Awesome 7.3.0 icons were selected from the
 [ff0l icon library](https://github.com/ff0l/ff0l-icon-library) at
 `9940204d6d5b818a3d875e6d885196317d9f43cd`. The selected outlines match the
